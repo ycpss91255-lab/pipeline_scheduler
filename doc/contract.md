@@ -272,13 +272,13 @@ type = "demo_msgs/msg/Frame"
 |---|---|---|---|
 | `[pipeline]` | `name` | 是 | pipeline 名稱，`Run.pipeline` 用它 |
 | | `mode` | 是 | `realtime`（持續跑）或 `on_request`（按請求觸發）；步驟的預設值（D11、D12） |
-| | `timeout_ms` | 是 | 請求的預設時限（毫秒）；`Run.deadline_ms = 0` 時使用。程式裡沒有預設值，缺少就是設定錯誤 |
+| | `timeout_ms` | 是 | 請求的預設時限（毫秒，必須大於 0）；`Run.deadline_ms = 0` 時使用。程式裡沒有預設值，缺少或為 0 就是設定錯誤 |
 | `[modules]` | `paths` | 否 | `module.toml` 所在路徑的陣列；整個 `[modules]` 可省略 |
 | `[[step]]` | `name` | 是 | 步驟名稱；`StepCommand.step`／`StepStatus.step`／`WiringEntry.step` 與 node 參數 `scheduler.step` 用它 |
 | | `module` | 是 | 對應某份 `module.toml` 的 `[module].name` |
 | | `mode` | 否 | 覆寫 `pipeline.mode`（D12）；省略時等於 `pipeline.mode` |
 | | `after` | 否 | 額外的先後順序（不帶資料的依賴），值為步驟名稱陣列 |
-| | `timeout_ms` | 否 | 這一步的時限（毫秒）；由排程器判定逾時 |
+| | `timeout_ms` | 否 | 這一步的時限（毫秒，有寫就必須大於 0）；由排程器判定逾時 |
 | `[[input]]` | `name` | 是 | pipeline 外部輸入的名稱（例：範例影像、相機） |
 | | `topic` | 是 | 外部 topic，絕對名稱 |
 | | `type` | 是 | 訊息型別 `<pkg>/msg/<Type>` |
@@ -296,7 +296,7 @@ type = "demo_msgs/msg/Frame"
 解析規則（`PipelineConfig::from_toml_str`）：
 
 - 不接受未知欄位（打錯鍵名直接解析失敗）。
-- `[pipeline] timeout_ms` 必填。
+- `[pipeline] timeout_ms` 必填；`[pipeline] timeout_ms` 與 `[[step]] timeout_ms` 都不可為 0（0 不是時限；「用預設值」只在 `Run.deadline_ms = 0` 表達）。
 - 名稱不可為空：`pipeline.name`、`step.name`、`step.module`、`input.name`、`input.topic`、`wire.topic`（有寫時）、`output.name` 都不可為空字串。
 - `[[input]].type` 只接受 `<pkg>/msg/<Type>`。
 - `mode` 只能是 `realtime` 或 `on_request`。
@@ -315,6 +315,12 @@ type = "demo_msgs/msg/Frame"
 9. 一個輸出可接多個輸入（分岔）；一步可有多個輸入來自不同步（同步，D2）。
 10. 不在任何 `[[output]]` 上游（經由 wire 或 `after`）的步驟：**警告**，不是錯誤（`check_pipeline` 的 `warnings`）。
 11. 一次回報所有錯誤；每則錯誤指出步驟與 port（驗收關卡）。
+
+topic 唯一檢查（`check_topics(config, ns)`；預設 topic 含排程器 ns，因此要傳 ns）：
+
+1. 兩個不同的輸出 port 不可落在同一個 topic（覆寫成同名，或覆寫撞到另一個 port 的預設名稱，包含只被 `[[output]]` 取用的 port）。
+2. 輸出 port 的 topic 不可等於任何 `[[input]]` 的 topic。
+3. 同一個 port 被 wire 與 `[[output]]` 同時取用，只算一個 topic，不算撞名。
 
 請求參數檢查（`check_request_params(config, modules, keys)`）：每個 key 都必須由這條 pipeline 的步驟用到的某個模組在 `[request_params]` 宣告；一次回報所有未宣告的 key。排程器據此對 `Run` 回 `accepted=false`。
 
@@ -543,6 +549,13 @@ on_request step "seg_a" feeds realtime step "cmp"
 output src.frame is wired with different topics: default, "/custom/frame_b"
 ```
 
+`check_topics`（`ns = "vision"`）：
+
+```text
+outputs seg_a.mask and seg_b.mask both publish on topic "/shared"
+output seg_a.mask publishes on topic "/vision/prompt/a", which is the topic of input "prompt_a"
+```
+
 `check_pipeline` 的警告：
 
 ```text
@@ -573,6 +586,7 @@ unknown field `afer`, expected one of `name`, `module`, `mode`, `after`, `timeou
 [[step]].name must not be empty
 invalid message type "demo_msgs/Frame": expected "<pkg>/msg/<Type>"
 port "image" is declared as both an input and an output
+[pipeline].timeout_ms must be greater than 0
 ```
 
 ---
@@ -640,10 +654,10 @@ entries:
 | # | 項目 | 定案 |
 |---|---|---|
 | G1 | pipeline 外部輸入 | `config.toml` 加 `[[input]]`（`name`、`topic`、`type`、`to = "<步驟>.<port>"`）；被它接的輸入算已接 |
-| G2 | wire 的 topic 名稱 | 排程器依輸出端產生 `/<排程器 ns>/<pipeline>/<step>/<port>`；`[[wire]] topic` 可覆寫；一個輸出 port 只有一個 topic（同一輸出的 wire 覆寫必須一致） |
+| G2 | wire 的 topic 名稱 | 排程器依輸出端產生 `/<排程器 ns>/<pipeline>/<step>/<port>`；`[[wire]] topic` 可覆寫；一個輸出 port 只有一個 topic（同一輸出的 wire 覆寫必須一致）；不同輸出 port 不可共用 topic，也不可用 `[[input]]` 的 topic |
 | G3 | 步驟與 node 實例的對應 | `WiringEntry.module` 改為 `step`；node 以參數 `scheduler.step`（部署參數檔設定）得知步驟名 |
 | G4 | 請求與範例流程 | `request_id` 由排程器產生（string，該排程器執行期間唯一），在 `Run` 回應中回傳；範例以名稱發布在 transient local topic，是外部輸入、不帶 request_id；A／B 用同一模組的兩個步驟實例；`Run` 與 `StepCommand` 加 `diagnostic_msgs/KeyValue[] params`，模組以 `[request_params]` 宣告讀取的 key，未宣告的 key 讓 `Run` 不受理 |
-| G5 | 時限 | `deadline_ms = 0`＝用 config 預設；`[pipeline] timeout_ms` 必填（程式不給預設值）；`[[step]] timeout_ms` 可選；TIMEOUT 由排程器判定 |
+| G5 | 時限 | `deadline_ms = 0`＝用 config 預設；`[pipeline] timeout_ms` 必填（程式不給預設值），各 `timeout_ms` 不可為 0；`[[step]] timeout_ms` 可選；TIMEOUT 由排程器判定 |
 | G6 | CONTINUOUS 的 request_id | 為啟動該持續模式的請求編號 |
 | G7 | 步驟寫法 | `[[step]]` 陣列＋`name`，為 D12 的細化 |
 | G8 | port 同名 | 同一模組的 port 名稱在 inputs 與 outputs 之間唯一；不加方向欄位 |

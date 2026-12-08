@@ -75,6 +75,10 @@ pub enum WiringError {
         /// Distinct topics in config order; `None` is the generated default.
         topics: Vec<Option<String>>,
     },
+    #[error("outputs {}.{} and {}.{} both publish on topic {topic:?}", first.step, first.port, second.step, second.port)]
+    TopicCollision { topic: String, first: Endpoint, second: Endpoint },
+    #[error("output {step}.{port} publishes on topic {topic:?}, which is the topic of input {input:?}")]
+    OutputTopicIsInput { step: String, port: String, topic: String, input: String },
     #[error("on_request step {from_step:?} feeds realtime step {to_step:?}")]
     OnRequestFeedsRealtime { from_step: String, to_step: String },
     #[error("{at}: step {step:?} has no output port {port:?}")]

@@ -1,6 +1,8 @@
 //! Topic names (G2) and the wiring table the scheduler announces (G3, G9).
 
-use crate::{Endpoint, PipelineConfig};
+use std::collections::HashMap;
+
+use crate::{Endpoint, PipelineConfig, WiringError};
 
 /// One port of one step and the topic it is wired to (`msg/WiringEntry`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,6 +27,56 @@ pub fn wire_topics(config: &PipelineConfig, ns: &str) -> Vec<String> {
         .iter()
         .map(|w| w.topic.clone().unwrap_or_else(|| default_topic(config, ns, &w.from)))
         .collect()
+}
+
+/// Topic uniqueness under namespace `ns`: two different output ports must not
+/// share a topic (`TopicCollision`), and no output port may publish on an
+/// `[[input]]` topic (`OutputTopicIsInput`). Reports every error found.
+pub fn check_topics(config: &PipelineConfig, ns: &str) -> Result<(), Vec<WiringError>> {
+    let mut errs = Vec::new();
+    let mut owner: HashMap<String, Endpoint> = HashMap::new();
+    for (port, topic) in output_topics(config, ns) {
+        if let Some(input) = config.inputs.iter().find(|i| i.topic == topic) {
+            errs.push(WiringError::OutputTopicIsInput {
+                step: port.step.clone(),
+                port: port.port.clone(),
+                topic: topic.clone(),
+                input: input.name.clone(),
+            });
+        }
+        match owner.get(&topic) {
+            Some(first) => errs.push(WiringError::TopicCollision {
+                topic,
+                first: first.clone(),
+                second: port,
+            }),
+            None => {
+                owner.insert(topic, port);
+            }
+        }
+    }
+    if errs.is_empty() {
+        Ok(())
+    } else {
+        Err(errs)
+    }
+}
+
+/// Each output port used by a wire or `[[output]]`, once, in config order, with
+/// its topic (its first wire's, else the generated default).
+fn output_topics(config: &PipelineConfig, ns: &str) -> Vec<(Endpoint, String)> {
+    let mut ports: Vec<(Endpoint, String)> = Vec::new();
+    let wired = config.wires.iter().map(|w| &w.from).zip(wire_topics(config, ns));
+    let only_output = config
+        .outputs
+        .iter()
+        .map(|o| (&o.from, default_topic(config, ns, &o.from)));
+    for (ep, topic) in wired.chain(only_output) {
+        if !ports.iter().any(|(p, _)| p == ep) {
+            ports.push((ep.clone(), topic));
+        }
+    }
+    ports
 }
 
 /// Full wiring table: one entry per connected (step, port), in config order.

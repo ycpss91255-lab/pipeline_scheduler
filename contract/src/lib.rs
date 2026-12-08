@@ -9,7 +9,7 @@ mod wiring;
 pub use config::{Endpoint, Input, Mode, Output, PipelineConfig, Step, Wire};
 pub use module::{ModuleSpec, Port};
 pub use params::{check_request_params, RequestParamError};
-pub use topics::{wire_topics, wiring_table, WiringEntry};
+pub use topics::{check_topics, wire_topics, wiring_table, WiringEntry};
 pub use wiring::{check_pipeline, check_wiring, PipelineReport, Ref, WiringError, WiringWarning};
 
 /// Error while parsing a module.toml or config.toml.
@@ -23,6 +23,8 @@ pub enum ParseError {
     EmptyName(&'static str),
     #[error("invalid message type {0:?}: expected \"<pkg>/msg/<Type>\"")]
     MsgType(String),
+    #[error("{0} must be greater than 0")]
+    ZeroTimeout(&'static str),
     #[error("port {0:?} is declared as both an input and an output")]
     SharedPortName(String),
 }

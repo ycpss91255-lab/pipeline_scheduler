@@ -153,6 +153,9 @@ impl PipelineConfig {
     pub fn from_toml_str(text: &str) -> Result<Self, ParseError> {
         let raw: RawConfig = toml::from_str(text)?;
         non_empty(&raw.pipeline.name, "[pipeline].name")?;
+        if raw.pipeline.timeout_ms == 0 {
+            return Err(ParseError::ZeroTimeout("[pipeline].timeout_ms"));
+        }
         let mode = raw.pipeline.mode;
         let steps = raw
             .step
@@ -160,6 +163,9 @@ impl PipelineConfig {
             .map(|s| {
                 non_empty(&s.name, "[[step]].name")?;
                 non_empty(&s.module, "[[step]].module")?;
+                if s.timeout_ms == Some(0) {
+                    return Err(ParseError::ZeroTimeout("[[step]].timeout_ms"));
+                }
                 Ok(Step {
                     name: s.name,
                     module: s.module,
