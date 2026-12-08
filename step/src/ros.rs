@@ -10,6 +10,10 @@
 //!     // ... run once, publish with out.publish(..) ...
 //!     req.done();                                        // or req.failed("why")
 //! });
+//! step.on_continuous(
+//!     |run: ContinuousStart| { /* process every input for run.request_id */ },
+//!     |request_id: &str| { /* stop processing */ },
+//! );
 //! ```
 //!
 //! The pure logic lives in [`crate::command`] and [`crate::wiring`]; this
@@ -65,6 +69,8 @@ impl From<crate::params::SchedulerNodeError> for StepError {
     }
 }
 type Handler = Arc<dyn Fn(StepRequest) + Send + Sync>;
+type StartHook = Arc<dyn Fn(ContinuousStart) + Send + Sync>;
+type StopHook = Arc<dyn Fn(&str) + Send + Sync>;
 /// Recreates a port's publisher / subscription on a new topic.
 type Rebuild = Box<dyn FnMut(&Node, &str) -> Result<(), RclrsError> + Send>;
 
@@ -97,6 +103,7 @@ struct Shared {
     status_pub: Publisher<StepStatus>,
     dispatcher: Mutex<Dispatcher>,
     handler: Mutex<Option<Handler>>,
+    continuous: Mutex<Option<(StartHook, StopHook)>>,
     ports: Mutex<Ports>,
     _params: (
         MandatoryParameter<Arc<str>>,
@@ -136,6 +143,7 @@ impl StepNode {
             status_pub,
             dispatcher: Mutex::new(Dispatcher::new(&step)),
             handler: Mutex::new(None),
+            continuous: Mutex::new(None),
             ports: Mutex::new(Ports {
                 step: step.clone(),
                 enabled,
@@ -219,6 +227,29 @@ impl StepNode {
     {
         *self.shared.handler.lock().unwrap() = Some(Arc::new(handler));
     }
+
+    /// CONTINUOUS mode hooks. `start` runs after STARTED is sent: the node
+    /// keeps processing (e.g. every input as it arrives) for that request
+    /// until `stop(request_id)`. `stop` runs before DONE is sent, on STOP or
+    /// when a new CONTINUOUS replaces the run (`stop(old)`, then
+    /// `start(new)`). Errors while running continuously are not reported as
+    /// a status: the node logs them and keeps going.
+    pub fn on_continuous<S, P>(&self, start: S, stop: P)
+    where
+        S: Fn(ContinuousStart) + Send + Sync + 'static,
+        P: Fn(&str) + Send + Sync + 'static,
+    {
+        *self.shared.continuous.lock().unwrap() = Some((Arc::new(start), Arc::new(stop)));
+    }
+}
+
+/// The start of CONTINUOUS mode for this step.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContinuousStart {
+    /// The request that started it (G6).
+    pub request_id: String,
+    /// `StepCommand.params` (from `Run.params`), unchanged.
+    pub params: Vec<(String, String)>,
 }
 
 /// Publisher of an output port; follows Wiring moves.
@@ -322,23 +353,42 @@ impl Shared {
             params: msg.params.into_iter().map(|KeyValue { key, value }| (key, value)).collect(),
         };
         let now = self.now();
-        // Not held while the node's handler runs: it may finish at once.
-        let handled = self.dispatcher.lock().unwrap().on_command(cmd, now);
+        // The dispatcher lock is not held while node code runs: a handler
+        // may finish its request at once.
+        let (previous, handled) = {
+            let mut d = self.dispatcher.lock().unwrap();
+            let previous = d.continuous_request().map(str::to_string);
+            (previous, d.on_command(cmd, now))
+        };
+        let hooks = self.continuous.lock().unwrap().clone();
+        if let (Action::StartContinuous { .. } | Action::Stop, Some(old)) = (&handled.action, &previous) {
+            if let Some((_, stop)) = &hooks {
+                stop(old);
+            }
+        }
         for status in handled.statuses {
             self.publish(status);
         }
-        if let Action::RunOnce { request_id, params } = handled.action {
-            let request = StepRequest {
-                shared: Arc::downgrade(self),
-                request_id,
-                params,
-                finished: false,
-            };
-            let handler = self.handler.lock().unwrap().clone();
-            match handler {
-                Some(h) => h(request),
-                None => drop(request),
+        match handled.action {
+            Action::RunOnce { request_id, params } => {
+                let request = StepRequest {
+                    shared: Arc::downgrade(self),
+                    request_id,
+                    params,
+                    finished: false,
+                };
+                let handler = self.handler.lock().unwrap().clone();
+                match handler {
+                    Some(h) => h(request),
+                    None => drop(request),
+                }
             }
+            Action::StartContinuous { request_id, params } => {
+                if let Some((start, _)) = &hooks {
+                    start(ContinuousStart { request_id, params });
+                }
+            }
+            Action::Ignore | Action::Invalid(_) | Action::Stop => {}
         }
     }
 
@@ -362,6 +412,15 @@ impl Shared {
     /// current topic (the last announcement applies to it too).
     fn add_port(&self, dir: Direction, port: &str, topic: &str, rebuild: Rebuild) -> Result<(), StepError> {
         let mut ports = self.ports.lock().unwrap();
+        let (other, other_name) = match dir {
+            Direction::Input => (&ports.base.outputs, "an output"),
+            Direction::Output => (&ports.base.inputs, "an input"),
+        };
+        if other.contains_key(port) {
+            return Err(StepError(format!(
+                "port '{port}' is already {other_name}: input and output port names must differ (G8)"
+            )));
+        }
         let side = match dir {
             Direction::Input => &mut ports.base.inputs,
             Direction::Output => &mut ports.base.outputs,

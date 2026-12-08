@@ -68,15 +68,12 @@ impl WiringState {
         }
         let mut target = self.base.clone();
         for entry in table.iter().filter(|e| e.step == self.step) {
-            // An entry has no direction (port names are unique per module,
-            // G8). A node that still uses one name on both sides, as the
-            // template's example node does (`data`), gets its input moved.
-            let topic = match target.inputs.get_mut(&entry.port) {
-                Some(t) => Some(t),
-                None => target.outputs.get_mut(&entry.port),
-            };
-            if let Some(topic) = topic {
-                topic.clone_from(&entry.topic);
+            // Port names are unique across inputs and outputs (G8), so an
+            // entry names at most one port.
+            for side in [&mut target.inputs, &mut target.outputs] {
+                if let Some(topic) = side.get_mut(&entry.port) {
+                    topic.clone_from(&entry.topic);
+                }
             }
         }
         let mut changes = Vec::new();

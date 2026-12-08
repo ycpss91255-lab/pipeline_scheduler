@@ -658,20 +658,26 @@ entries:
 ### 5.1 用法
 
 ```rust
-use pipeline_scheduler_step::ros::{StepNode, StepRequest};
+use pipeline_scheduler_step::ros::{ContinuousStart, StepNode, StepRequest};
 
 // 讀 scheduler.step、scheduler.node、scheduler.wiring.enabled；
 // 訂閱 <scheduler.node>/step_command、<scheduler.node>/wiring，發布到 <scheduler.node>/step_status
 let step = StepNode::new(&node)?;
 // port 經由套件建立：port 名稱、第 1–3 層的 topic（topics.input.<port> 參數值）、QoS
-step.input::<Msg, _>("data", &input_topic, qos, move |msg: Msg| { /* 存下來 */ })?;
-let publisher = step.output::<Msg>("data", &output_topic, qos)?;
+// 輸入與輸出 port 名稱不可相同（G8），否則註冊時回錯並寫出 port 名稱
+step.input::<Msg, _>("in", &input_topic, qos, move |msg: Msg| { /* 存下來，或持續模式中直接處理 */ })?;
+let publisher = step.output::<Msg>("out", &output_topic, qos)?;
 // 每個 ONCE 指令呼叫一次；STARTED 由套件自動送出
 step.on_command(move |req: StepRequest| {
     // req.request_id()、req.params()（Run.params 原樣）
     // ... 處理、publisher.publish(..) ...
     req.done(); // 或 req.failed("原因")、req.timeout("原因")
 });
+// CONTINUOUS：start 在送出 STARTED 之後呼叫；stop 在送出 DONE 之前呼叫
+step.on_continuous(
+    move |run: ContinuousStart| { /* 開始持續處理；run.request_id、run.params */ },
+    move |request_id: &str| { /* 停止處理 */ },
+);
 ```
 
 `StepNode` 要在 node spin 期間一直存在。三個 `scheduler.*` 參數都必須在參數檔給值（程式不寫預設值，D50）；缺少任一個時 `StepNode::new` 回錯，訊息寫出參數名稱，node 啟動失敗。`scheduler.node` 必須是絕對 node 名稱（見 1.5）。
@@ -688,10 +694,12 @@ step.on_command(move |req: StepRequest| {
 | 多個不同 `request_id` 的 `ONCE` | 各自執行、各自回報，耗時各自從自己的 `STARTED` 起算 |
 | `StepRequest` 沒呼叫 `done`／`failed`／`timeout` 就被丟棄 | 回報 `FAILED`，detail `dropped without result` |
 | 沒註冊 `on_command` 時收到 `ONCE` | 同上（`STARTED` 後 `FAILED dropped without result`） |
-| `CONTINUOUS` | 以啟動它的 `request_id` 回報 `STARTED`（G6） |
-| `CONTINUOUS` 執行中再收 `CONTINUOUS` | 舊的回報 `DONE`，改用新的 `request_id` 重新開始（回報 `STARTED`） |
+| `CONTINUOUS` | 以啟動它的 `request_id` 回報 `STARTED`（G6），再呼叫 `on_continuous` 的 `start`；node 持續處理直到 `stop` |
+| 沒註冊 `on_continuous` 時收到 `CONTINUOUS` | 照樣回報 `STARTED`／`DONE`，但 node 不會做任何處理 |
+| `CONTINUOUS` 執行中再收 `CONTINUOUS` | 依序：`stop(舊 request_id)`、舊的回報 `DONE`、新的回報 `STARTED`、`start(新的)` |
 | `CONTINUOUS` 執行中收 `ONCE` | 該 `ONCE` 回報 `FAILED`，detail `step is running continuously`；持續模式不受影響 |
-| `CONTINUOUS` 執行中收 `STOP` | 回報 `DONE`（耗時從 `STARTED` 起算），停止 |
+| `CONTINUOUS` 執行中收 `STOP` | 呼叫 `stop`，再回報 `DONE`（耗時從 `STARTED` 起算） |
+| `CONTINUOUS` 執行中 node 自己處理出錯 | **不回報 `FAILED`**，持續模式繼續；node 自行寫 log（ROS logging）。持續模式只在 `STOP` 或新的 `CONTINUOUS` 時以 `DONE` 結束 |
 | 閒置或只有 `ONCE` 執行中收 `STOP` | 忽略 |
 
 狀態（`StepStatus`）：`duration_ms` 取整毫秒；時鐘倒退時為 0；超過 `uint32` 上限時取上限。`stamp` 是 node 的 ROS 時鐘。`failed`、`timeout` 的原因為空字串時，detail 分別填 `failed`、`timeout`。
@@ -702,7 +710,7 @@ step.on_command(move |req: StepRequest| {
 - 同一 (step, port) 出現多筆時，以後面的為準。
 - 公告改變某 port 的 topic 時：輸入 port 先取消舊訂閱、再訂閱新 topic；輸出 port 換成新 topic 的 publisher，`output` 回傳的 handle 自動跟著換。topic 沒變的 port 不重建。
 - 在公告之後才建立的 port，也會套用最後一份公告。
-- port 名稱在 inputs、outputs 之間應唯一（G8）。node 若在兩邊用了同一個名稱（如範本範例 node 的 `data`），公告只改輸入 port。
+- port 名稱在 inputs、outputs 之間唯一（G8），因此一筆 entry 最多對應一個 port。`StepNode::input`／`output` 註冊時若名稱已被另一方向使用，回錯並寫出 port 名稱。
 - `scheduler.wiring.enabled = false`：忽略所有公告。
 
 ---
