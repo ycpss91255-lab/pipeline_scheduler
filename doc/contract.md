@@ -177,6 +177,9 @@ WiringEntry[] entries
 | `~/step_command` | topic `StepCommand` | 排程器 → 模組（一個 topic，模組依 `step` 過濾） | reliable、volatile、keep last 10 |
 | `~/step_status` | topic `StepStatus` | 模組 → 排程器 | reliable、volatile、keep last 100 |
 | `~/wiring` | topic `Wiring` | 排程器 → 模組 | reliable、**transient local**、keep last 1 |
+| `~/action_log` | topic `StepStatus` | 排程器 → 使用端（action log） | reliable、volatile、keep last 100 |
+
+`~/action_log` 是排程器的 action log（D44）：每個請求每一步的狀態與耗時，一筆一則 `StepStatus`，同樣的紀錄也寫成 JSON Lines 檔。它跟模組回報用的 `~/step_status` 分開，模組不訂閱它，排程器的紀錄就不會回流成模組的回報。
 
 模組 node 以參數 `scheduler.node`（排程器 node 的全名，例 `/vision/pipeline_scheduler`；在部署參數檔給值，程式不寫預設值）找到這些 endpoint：`<scheduler.node>/step_command`、`<scheduler.node>/step_status`、`<scheduler.node>/wiring`。值必須是以 `/` 開頭、結尾不是 `/` 的絕對名稱，否則 node 啟動時報錯並指出參數名稱。
 
