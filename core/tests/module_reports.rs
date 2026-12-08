@@ -13,7 +13,7 @@ fn module_status(request_id: &str, step: &str, state: StepState, detail: &str) -
     })
 }
 
-fn rec_detail(step: &str, state: StepState, duration_ms: u64, detail: &str) -> Action {
+fn log_action(step: &str, state: StepState, duration_ms: u64, detail: &str) -> Action {
     Action::Log(LogRecord {
         request_id: "r1".into(),
         step: step.into(),
@@ -30,25 +30,32 @@ fn finished_failed() -> Action {
 #[test]
 fn failed_before_started_counts_from_command() {
     let mut s = scheduler(chain_pipeline());
-    s.handle(run("r1", &[], None), 100); // a commanded at 100
+    s.handle(run(&[], 0), 100); // a commanded at 100
     let out = s.handle(failed("r1", "a", "no device"), 130);
-    assert_eq!(out, vec![rec_detail("a", StepState::Failed, 30, "no device"), finished_failed()]);
+    assert_eq!(
+        out,
+        vec![
+            log_action("a", StepState::Failed, 30, "no device"),
+            Action::Log(skipped_after("r1", "b", "a")),
+            finished_failed(),
+        ]
+    );
 }
 
 #[test]
 fn failed_before_started_on_later_step_counts_from_its_command() {
     let mut s = scheduler(chain_pipeline());
-    s.handle(run("r1", &[], None), 0);
+    s.handle(run(&[], 0), 0);
     s.handle(status("r1", "a", StepState::Started), 0);
     s.handle(status("r1", "a", StepState::Done), 10); // b commanded at 10
     let out = s.handle(failed("r1", "b", "crash"), 70);
-    assert_eq!(out, vec![rec_detail("b", StepState::Failed, 60, "crash"), finished_failed()]);
+    assert_eq!(out, vec![log_action("b", StepState::Failed, 60, "crash"), finished_failed()]);
 }
 
 #[test]
 fn failed_for_never_commanded_step_is_ignored() {
     let mut s = scheduler(chain_pipeline());
-    s.handle(run("r1", &[], None), 0);
+    s.handle(run(&[], 0), 0);
     let out = s.handle(failed("r1", "b", "not my turn"), 5); // b is still waiting
     assert!(out.is_empty(), "{out:?}");
 
@@ -63,12 +70,16 @@ fn failed_for_never_commanded_step_is_ignored() {
 #[test]
 fn module_timeout_fails_the_request() {
     let mut s = scheduler(chain_pipeline());
-    s.handle(run("r1", &[], None), 0);
+    s.handle(run(&[], 0), 0);
     s.handle(status("r1", "a", StepState::Started), 0);
     let out = s.handle(module_status("r1", "a", StepState::Timeout, "seg queue timeout"), 300);
     assert_eq!(
         out,
-        vec![rec_detail("a", StepState::Timeout, 300, "seg queue timeout"), finished_failed()]
+        vec![
+            log_action("a", StepState::Timeout, 300, "seg queue timeout"),
+            Action::Log(rec_detail("r1", "b", StepState::Skipped, 0, "upstream a timed out")),
+            finished_failed(),
+        ]
     );
     // downstream never commanded; later statuses ignored
     assert!(s.handle(status("r1", "a", StepState::Done), 310).is_empty());
@@ -83,9 +94,16 @@ fn module_timeout_stops_downstream_branches() {
         .script("seg_b", Some(50))
         .script("cmp", Some(5))
         .script("depth", Some(5));
-    h.send(run("r1", &[], None));
+    h.send(run(&[], 0));
     h.advance_to(20);
     h.send(module_status("r1", "seg_a", StepState::Timeout, "slow"));
+    let log = h.log("r1");
+    for step in ["cmp", "depth"] {
+        assert!(
+            log.contains(&rec_detail("r1", step, StepState::Skipped, 0, "upstream seg_a timed out")),
+            "{step}: {log:?}"
+        );
+    }
     let late = h.advance_to(1000);
     assert!(late.is_empty(), "{late:?}");
     assert_eq!(h.command_count("r1", "cmp"), 0);
@@ -96,7 +114,7 @@ fn module_timeout_stops_downstream_branches() {
 #[test]
 fn module_skipped_is_ignored() {
     let mut s = scheduler(chain_pipeline());
-    s.handle(run("r1", &[], None), 0);
+    s.handle(run(&[], 0), 0);
     s.handle(status("r1", "a", StepState::Started), 0);
     let out = s.handle(module_status("r1", "a", StepState::Skipped, "nothing to do"), 5);
     assert!(out.is_empty(), "{out:?}");

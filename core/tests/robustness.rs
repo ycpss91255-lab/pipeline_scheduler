@@ -16,7 +16,7 @@ fn status_for_unknown_request_is_ignored() {
 #[test]
 fn status_for_unknown_step_is_ignored() {
     let mut h = Harness::new(chain_pipeline()).script("a", Some(10)).script("b", Some(10));
-    h.send(run("r1", &[], None));
+    h.send(run(&[], 0));
     let out = h.send(status("r1", "ghost", StepState::Done));
     assert!(out.is_empty(), "{out:?}");
     // the request keeps going normally
@@ -28,7 +28,7 @@ fn status_for_unknown_step_is_ignored() {
 #[test]
 fn status_after_completion_is_ignored() {
     let mut h = Harness::new(chain_pipeline()).script("a", Some(10)).script("b", Some(10));
-    h.send(run("r1", &[], None));
+    h.send(run(&[], 0));
     h.advance_to(100);
     assert_eq!(h.finished("r1"), vec![Outcome::Completed]);
     let out = h.send(status("r1", "b", StepState::Done));

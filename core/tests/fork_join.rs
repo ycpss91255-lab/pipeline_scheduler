@@ -16,7 +16,7 @@ fn harness() -> Harness {
 #[test]
 fn src_done_commands_both_branches() {
     let mut h = harness();
-    h.send(run("r1", &["2d"], None));
+    h.send(run(&["2d"], 0));
     assert_eq!(h.commands("r1"), vec!["src"]);
     h.advance_to(10);
     let mut cmds = h.commands("r1");
@@ -27,7 +27,7 @@ fn src_done_commands_both_branches() {
 #[test]
 fn join_waits_for_all_predecessors() {
     let mut h = harness();
-    h.send(run("r1", &["2d"], None));
+    h.send(run(&["2d"], 0));
     h.advance_to(30); // seg_a DONE at 20, seg_b still running
     assert!(h
         .log("r1")
@@ -42,7 +42,7 @@ fn join_waits_for_all_predecessors() {
 #[test]
 fn join_commands_exactly_once() {
     let mut h = harness();
-    h.send(run("r1", &["2d"], None));
+    h.send(run(&["2d"], 0));
     h.advance_to(60);
     assert_eq!(h.command_count("r1", "cmp"), 1);
     // a duplicate DONE from a predecessor must not re-command the join step
