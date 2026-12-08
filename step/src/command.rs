@@ -41,6 +41,9 @@ pub struct Command {
     pub step: String,
     pub mode: u8,
     pub params: Vec<(String, String)>,
+    /// Time this step may take (min of the step timeout and the request's
+    /// remaining time); a ONCE waits for its inputs at most this long.
+    pub timeout_ms: u32,
 }
 
 /// What the node has to do for a command.

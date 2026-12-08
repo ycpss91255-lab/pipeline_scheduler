@@ -9,6 +9,8 @@ pub const PARAM_STEP: &str = "scheduler.step";
 pub const PARAM_WIRING_ENABLED: &str = "scheduler.wiring.enabled";
 /// Full name of the scheduler node, e.g. `/vision/pipeline_scheduler`.
 pub const PARAM_SCHEDULER_NODE: &str = "scheduler.node";
+/// How many request_ids each paired input port keeps (integer, > 0).
+pub const PARAM_INPUT_BUFFER: &str = "scheduler.input_buffer";
 
 /// Absolute topic names of the scheduler's endpoints.
 #[derive(Debug, Clone, PartialEq, Eq)]
