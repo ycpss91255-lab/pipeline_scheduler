@@ -10,7 +10,9 @@ use crate::types::{Action, Event, Mode, Outcome, RunRequest, StepState, StepStat
 enum Phase {
     /// Needed but waiting for predecessors.
     Waiting,
-    /// Commanded at `commanded_at`; `since` = command time, reset on the first STARTED.
+    /// Commanded at `commanded_at` (the step's own `timeout_ms` counts from
+    /// here); `since` starts there too and moves to the first STARTED, for
+    /// the logged duration.
     Running { commanded_at: u64, since: u64, started: bool },
     Done,
     Skipped,
@@ -84,11 +86,12 @@ impl Scheduler {
     pub fn new(pipelines: Vec<Pipeline>) -> Result<Self, Vec<PipelineError>> {
         let mut errors = Vec::new();
         let mut seen = BTreeSet::new();
+        let mut reported = BTreeSet::new();
         // step name -> pipelines using it (first definition of each pipeline name only)
         let mut users: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
         for p in &pipelines {
             if !seen.insert(p.name.as_str()) {
-                if !errors.contains(&PipelineError::DuplicatePipeline { pipeline: p.name.clone() }) {
+                if reported.insert(p.name.as_str()) {
                     errors.push(PipelineError::DuplicatePipeline { pipeline: p.name.clone() });
                 }
                 continue;
