@@ -1,0 +1,23 @@
+[package]
+name = "sched_e2e_nodes"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+description = "Integration fixture (issue #1): two fake module nodes built with the integration package, directed by the real scheduler node."
+
+# Standalone: not part of any Cargo workspace.
+[workspace]
+
+[dependencies]
+pipeline_scheduler_step = { path = "../../../step" }
+rclrs = "0.8"
+ros-env = "0.3"
+
+[[bin]]
+name = "fake_a"
+path = "src/bin/fake_a.rs"
+
+[[bin]]
+name = "fake_b"
+path = "src/bin/fake_b.rs"

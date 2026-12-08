@@ -1,0 +1,63 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Parameters for pipeline_scheduler",
+  "type": "object",
+  "definitions": {
+    "pipeline_scheduler": {
+      "type": "object",
+      "properties": {
+        "pipelines": {
+          "type": "object",
+          "properties": {
+            "configs": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 },
+              "minItems": 1,
+              "description": "config.toml paths, one pipeline each; [modules] paths are module.toml directories relative to the config file."
+            }
+          },
+          "required": ["configs"],
+          "additionalProperties": false
+        },
+        "action_log": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "description": "JSON Lines action log file (appended)."
+            }
+          },
+          "required": ["path"],
+          "additionalProperties": false
+        },
+        "scheduler": {
+          "type": "object",
+          "properties": {
+            "tick_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Period (ms) of the timer that advances deadlines."
+            }
+          },
+          "required": ["tick_ms"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["pipelines", "action_log", "scheduler"],
+      "additionalProperties": false
+    }
+  },
+  "properties": {
+    "/**": {
+      "type": "object",
+      "properties": {
+        "ros__parameters": { "$ref": "#/definitions/pipeline_scheduler" }
+      },
+      "required": ["ros__parameters"],
+      "additionalProperties": false
+    }
+  },
+  "required": ["/**"],
+  "additionalProperties": false
+}

@@ -1,0 +1,15 @@
+[package]
+name = "pipeline_scheduler_app"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Pure-Rust glue between the contract and the core for the ROS node: build pipelines, startup check, action log lines, outgoing message contents (#1). No ROS."
+
+[dependencies]
+pipeline_scheduler_core = { path = "../core" }
+pipeline_scheduler_contract = { path = "../contract" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+serde_json = "1"

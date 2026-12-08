@@ -1,0 +1,34 @@
+# a -> b: one wire; a's input comes from outside the pipeline.
+# Under the scheduler's namespace /e2e the Wiring announcement gives
+#   a.in  -> /e2e_ext/prompt         ([[input]])
+#   a.out -> /e2e/chain/a/out -> b.in (wire, generated)
+#   b.out -> /e2e/chain/b/out         ([[output]], generated)
+[pipeline]
+name = "chain"
+mode = "on_request"
+timeout_ms = 10000
+
+[modules]
+paths = ["../modules/fake_a", "../modules/fake_b"]
+
+[[step]]
+name = "a"
+module = "fake_a"
+
+[[step]]
+name = "b"
+module = "fake_b"
+
+[[input]]
+name = "prompt"
+topic = "/e2e_ext/prompt"
+type = "std_msgs/msg/String"
+to = "a.in"
+
+[[wire]]
+from = "a.out"
+to = "b.in"
+
+[[output]]
+name = "result"
+from = "b.out"

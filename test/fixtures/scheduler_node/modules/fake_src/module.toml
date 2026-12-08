@@ -1,0 +1,9 @@
+[module]
+name = "fake_src"
+
+[request_params]
+keys = ["level"]
+
+[[outputs]]
+port = "out"
+type = "std_msgs/msg/String"

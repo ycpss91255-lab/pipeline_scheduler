@@ -1,0 +1,24 @@
+# a -> b; both steps answered by the fake module.
+[pipeline]
+name = "chain"
+mode = "on_request"
+timeout_ms = 5000
+
+[modules]
+paths = ["modules/fake_src", "modules/fake_sink"]
+
+[[step]]
+name = "a"
+module = "fake_src"
+
+[[step]]
+name = "b"
+module = "fake_sink"
+
+[[wire]]
+from = "a.out"
+to = "b.in"
+
+[[output]]
+name = "out"
+from = "b.out"
