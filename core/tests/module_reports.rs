@@ -1,0 +1,107 @@
+//! Module-reported FAILED / TIMEOUT / SKIPPED edge cases.
+mod common;
+
+use common::*;
+use pipeline_scheduler_core::{Action, LogRecord, Outcome, StepState, StepStatus, Event};
+
+fn module_status(request_id: &str, step: &str, state: StepState, detail: &str) -> Event {
+    Event::Status(StepStatus {
+        request_id: request_id.into(),
+        step: step.into(),
+        state,
+        detail: detail.into(),
+    })
+}
+
+fn rec_detail(step: &str, state: StepState, duration_ms: u64, detail: &str) -> Action {
+    Action::Log(LogRecord {
+        request_id: "r1".into(),
+        step: step.into(),
+        state,
+        duration_ms,
+        detail: detail.into(),
+    })
+}
+
+fn finished_failed() -> Action {
+    Action::Finished { request_id: "r1".into(), outcome: Outcome::Failed }
+}
+
+#[test]
+fn failed_before_started_counts_from_command() {
+    let mut s = scheduler(chain_pipeline());
+    s.handle(run("r1", &[], None), 100); // a commanded at 100
+    let out = s.handle(failed("r1", "a", "no device"), 130);
+    assert_eq!(out, vec![rec_detail("a", StepState::Failed, 30, "no device"), finished_failed()]);
+}
+
+#[test]
+fn failed_before_started_on_later_step_counts_from_its_command() {
+    let mut s = scheduler(chain_pipeline());
+    s.handle(run("r1", &[], None), 0);
+    s.handle(status("r1", "a", StepState::Started), 0);
+    s.handle(status("r1", "a", StepState::Done), 10); // b commanded at 10
+    let out = s.handle(failed("r1", "b", "crash"), 70);
+    assert_eq!(out, vec![rec_detail("b", StepState::Failed, 60, "crash"), finished_failed()]);
+}
+
+#[test]
+fn failed_for_never_commanded_step_is_ignored() {
+    let mut s = scheduler(chain_pipeline());
+    s.handle(run("r1", &[], None), 0);
+    let out = s.handle(failed("r1", "b", "not my turn"), 5); // b is still waiting
+    assert!(out.is_empty(), "{out:?}");
+
+    s.handle(status("r1", "a", StepState::Done), 10);
+    let out = s.handle(status("r1", "b", StepState::Done), 20);
+    assert!(
+        out.contains(&Action::Finished { request_id: "r1".into(), outcome: Outcome::Completed }),
+        "request continues normally: {out:?}"
+    );
+}
+
+#[test]
+fn module_timeout_fails_the_request() {
+    let mut s = scheduler(chain_pipeline());
+    s.handle(run("r1", &[], None), 0);
+    s.handle(status("r1", "a", StepState::Started), 0);
+    let out = s.handle(module_status("r1", "a", StepState::Timeout, "seg queue timeout"), 300);
+    assert_eq!(
+        out,
+        vec![rec_detail("a", StepState::Timeout, 300, "seg queue timeout"), finished_failed()]
+    );
+    // downstream never commanded; later statuses ignored
+    assert!(s.handle(status("r1", "a", StepState::Done), 310).is_empty());
+    assert!(s.handle(status("r1", "b", StepState::Done), 320).is_empty());
+}
+
+#[test]
+fn module_timeout_stops_downstream_branches() {
+    let mut h = Harness::new(fork_pipeline())
+        .script("src", Some(10))
+        .script("seg_a", None)
+        .script("seg_b", Some(50))
+        .script("cmp", Some(5))
+        .script("depth", Some(5));
+    h.send(run("r1", &[], None));
+    h.advance_to(20);
+    h.send(module_status("r1", "seg_a", StepState::Timeout, "slow"));
+    let late = h.advance_to(1000);
+    assert!(late.is_empty(), "{late:?}");
+    assert_eq!(h.command_count("r1", "cmp"), 0);
+    assert_eq!(h.command_count("r1", "depth"), 0);
+    assert_eq!(h.finished("r1"), vec![Outcome::Failed]);
+}
+
+#[test]
+fn module_skipped_is_ignored() {
+    let mut s = scheduler(chain_pipeline());
+    s.handle(run("r1", &[], None), 0);
+    s.handle(status("r1", "a", StepState::Started), 0);
+    let out = s.handle(module_status("r1", "a", StepState::Skipped, "nothing to do"), 5);
+    assert!(out.is_empty(), "{out:?}");
+    // a is still running and finishes normally, timed from its STARTED
+    let out = s.handle(status("r1", "a", StepState::Done), 30);
+    assert!(out.contains(&Action::Log(rec("r1", "a", StepState::Done, 30))), "{out:?}");
+    assert!(out.iter().any(|a| matches!(a, Action::Command { step, .. } if step == "b")));
+}
