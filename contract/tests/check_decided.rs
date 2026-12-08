@@ -3,8 +3,8 @@
 //! request parameters (`Run.params` vs module `[request_params]`).
 
 use pipeline_scheduler_contract::{
-    check_pipeline, check_request_params, check_wiring, wire_topics, wiring_table, ModuleSpec,
-    PipelineConfig, Ref, RequestParamError, WiringEntry, WiringError, WiringWarning,
+    check_pipeline, check_request_params, check_topics, check_wiring, wire_topics, wiring_table,
+    Endpoint, ModuleSpec, PipelineConfig, Ref, RequestParamError, WiringEntry, WiringError, WiringWarning,
 };
 
 const NS: &str = "vision";
@@ -371,6 +371,121 @@ fn display_of_conflicting_topics_marks_default() {
     .to_string();
     assert!(msg.contains("s") && msg.contains("p") && msg.contains("/x"), "{msg:?}");
     assert!(msg.contains("default"), "no-override wire should show as default: {msg:?}");
+}
+
+// ---- topic uniqueness (ps-lead, round 3) -------------------------------------------
+// Two different output ports must not end up on one topic, and no output port may
+// publish on an [[input]] topic. Default topics depend on ns, so this check takes ns:
+// check_topics(config, ns).
+
+/// Wires (0-based): 2 = seg_a.mask -> cmp.left, 3 = seg_b.mask -> cmp.right.
+const W2: &str = "from = \"seg_a.mask\"\nto   = \"cmp.left\"";
+const W3: &str = "from = \"seg_b.mask\"\nto   = \"cmp.right\"";
+
+fn with_topic(text: &str, wire: &str, topic: &str) -> String {
+    assert!(text.contains(wire), "fixture must contain {wire:?}");
+    text.replace(wire, &format!("{wire}\ntopic = \"{topic}\""))
+}
+
+fn endpoint(step: &str, port: &str) -> Endpoint {
+    Endpoint { step: step.into(), port: port.into() }
+}
+
+fn topic_errors(text: &str) -> Vec<WiringError> {
+    check_topics(&cfg(text), NS).expect_err("topic check should fail")
+}
+
+/// The single TopicCollision in `errs`, as (topic, the two ports sorted).
+fn collision(errs: &[WiringError]) -> (String, Vec<Endpoint>) {
+    assert_eq!(errs.len(), 1, "{errs:?}");
+    match &errs[0] {
+        WiringError::TopicCollision { topic, first, second } => {
+            let mut ports = vec![first.clone(), second.clone()];
+            ports.sort_by(|a, b| (&a.step, &a.port).cmp(&(&b.step, &b.port)));
+            (topic.clone(), ports)
+        }
+        other => panic!("expected TopicCollision, got {other:?}"),
+    }
+}
+
+#[test]
+fn clean_config_has_unique_topics() {
+    assert_eq!(check_topics(&cfg(CONFIG), NS), Ok(()));
+}
+
+#[test]
+fn two_outputs_overridden_to_same_topic_is_error() {
+    let text = with_topic(&with_topic(CONFIG, W2, "/shared"), W3, "/shared");
+    let errs = topic_errors(&text);
+    assert_eq!(
+        collision(&errs),
+        ("/shared".into(), vec![endpoint("seg_a", "mask"), endpoint("seg_b", "mask")])
+    );
+    let msg = errs[0].to_string();
+    for needle in ["seg_a.mask", "seg_b.mask", "/shared"] {
+        assert!(msg.contains(needle), "{msg:?} should mention {needle:?}");
+    }
+}
+
+#[test]
+fn override_hitting_another_ports_default_is_error() {
+    let text = with_topic(CONFIG, W2, "/vision/demo/seg_b/mask");
+    let errs = topic_errors(&text);
+    assert_eq!(
+        collision(&errs),
+        (
+            "/vision/demo/seg_b/mask".into(),
+            vec![endpoint("seg_a", "mask"), endpoint("seg_b", "mask")]
+        )
+    );
+}
+
+#[test]
+fn default_collision_depends_on_ns() {
+    // Same override, but with ns "other" the default of seg_b.mask is /other/demo/seg_b/mask.
+    let text = with_topic(CONFIG, W2, "/vision/demo/seg_b/mask");
+    assert_eq!(check_topics(&cfg(&text), "other"), Ok(()));
+}
+
+#[test]
+fn override_hitting_output_only_port_default_is_error() {
+    // cmp.result is used only by [[output]]; its topic is still its default.
+    let text = with_topic(CONFIG, W2, "/vision/demo/cmp/result");
+    let errs = topic_errors(&text);
+    assert_eq!(
+        collision(&errs),
+        (
+            "/vision/demo/cmp/result".into(),
+            vec![endpoint("cmp", "result"), endpoint("seg_a", "mask")]
+        )
+    );
+}
+
+#[test]
+fn output_topic_equal_to_input_topic_is_error() {
+    let text = with_topic(CONFIG, W2, "/prompts/a");
+    let errs = topic_errors(&text);
+    assert_eq!(
+        errs,
+        vec![WiringError::OutputTopicIsInput {
+            step: "seg_a".into(),
+            port: "mask".into(),
+            topic: "/prompts/a".into(),
+            input: "prompt_a".into(),
+        }]
+    );
+    let msg = errs[0].to_string();
+    for needle in ["seg_a.mask", "/prompts/a", "prompt_a"] {
+        assert!(msg.contains(needle), "{msg:?} should mention {needle:?}");
+    }
+}
+
+#[test]
+fn same_port_on_one_override_is_not_a_collision() {
+    // One port, one topic, used by its wire and by an [[output]]: no collision with itself.
+    let text = with_topic(CONFIG, W2, "/custom/mask_a");
+    let text = format!("{text}\n[[output]]\nname = \"mask_a\"\nfrom = \"seg_a.mask\"\n");
+    assert_eq!(check_topics(&cfg(&text), NS), Ok(()));
 }
 
 // ---- G3: wiring table ----------------------------------------------------------------

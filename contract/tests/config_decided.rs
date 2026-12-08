@@ -78,6 +78,21 @@ fn step_timeout_ms_is_optional() {
     assert_eq!(cfg.steps[1].timeout_ms, Some(500));
 }
 
+#[test]
+fn zero_pipeline_timeout_ms_is_rejected() {
+    // 0 is not a timeout (same rule as the core); Run.deadline_ms = 0 means "use this".
+    let text = BASE.replace("timeout_ms = 3000\n", "timeout_ms = 0\n");
+    assert_ne!(text, BASE, "fixture replace must hit");
+    assert_parse_error_mentions(&text, "timeout_ms");
+}
+
+#[test]
+fn zero_step_timeout_ms_is_rejected() {
+    let text = BASE.replace("timeout_ms = 500\n", "timeout_ms = 0\n");
+    assert_ne!(text, BASE, "fixture replace must hit");
+    assert_parse_error_mentions(&text, "timeout_ms");
+}
+
 // ---- G13: [modules] paths --------------------------------------------------------
 
 #[test]
