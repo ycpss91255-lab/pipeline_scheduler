@@ -2,7 +2,8 @@
 //! by `just test-ros`). G8: port names of one module are unique across
 //! inputs and outputs, so a Wiring entry (no direction) names exactly one
 //! port. Registering an input and an output with the same name is an
-//! error that names the port, whichever comes first.
+//! error that names the port, whichever comes first; so is registering
+//! the same port name twice on one side.
 
 use pipeline_scheduler_step::ros::StepNode;
 use rclrs::{Context, CreateBasicExecutor, Executor, InitOptions, Node, QOS_PROFILE_DEFAULT};
@@ -63,4 +64,31 @@ fn distinct_input_and_output_names_register() {
     let _out = step
         .output::<StringMsg>("out", "/t/c/out", QOS_PROFILE_DEFAULT)
         .expect("output 'out'");
+}
+
+#[test]
+fn the_same_input_registered_twice_is_an_error() {
+    let (_ex, node) = node("dup_input");
+    let step = StepNode::new(&node).expect("StepNode");
+    step.input::<StringMsg, _>("depth", "/t/d/in", QOS_PROFILE_DEFAULT, |_m: StringMsg| {})
+        .expect("first registration");
+    let err = step
+        .input::<StringMsg, _>("depth", "/t/d/in2", QOS_PROFILE_DEFAULT, |_m: StringMsg| {})
+        .err()
+        .expect("input 'depth' registered twice must be rejected");
+    assert!(err.to_string().contains("depth"), "error names the port: {err}");
+}
+
+#[test]
+fn the_same_output_registered_twice_is_an_error() {
+    let (_ex, node) = node("dup_output");
+    let step = StepNode::new(&node).expect("StepNode");
+    let _out = step
+        .output::<StringMsg>("geometry", "/t/e/out", QOS_PROFILE_DEFAULT)
+        .expect("first registration");
+    let err = step
+        .output::<StringMsg>("geometry", "/t/e/out2", QOS_PROFILE_DEFAULT)
+        .err()
+        .expect("output 'geometry' registered twice must be rejected");
+    assert!(err.to_string().contains("geometry"), "error names the port: {err}");
 }
