@@ -47,6 +47,7 @@ fn modules() -> Vec<ModuleSpec> {
 
 const STEPS: &str = r#"
 [pipeline]
+timeout_ms = 1000
 name = "demo"
 mode = "on_request"
 

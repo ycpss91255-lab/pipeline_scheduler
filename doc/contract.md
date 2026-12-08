@@ -1,53 +1,54 @@
 # 模組契約
 
-> 規格：ycpss91255-lab/pipeline_scheduler#2｜架構決策：ycpss91255-lab/vision_system#1（D2、D9、D11、D12、D14、D17、D29、D32、D44、D46、D47、D50）｜node 規範：`ros_node-rs/doc/node-spec.md`（ros_node-rs#2）
+> 規格：ycpss91255-lab/pipeline_scheduler#2｜架構決策：ycpss91255-lab/vision_system#1（D2、D9、D11、D12、D14、D17、D29、D30、D32、D40、D44、D46、D47、D50）｜node 規範：`ros_node-rs/doc/node-spec.md`（ros_node-rs#2）
 >
-> 標示：**【暫定，待 S3 定案】** 指受 S3（請求／範例流程討論）影響、不可視為定案的部分；**【lead 暫定】** 指 issue 未明文、由 lead 先定的格式；**【草案】** 指 issue 沒寫、本文件補的細節。未定之處集中在文末「規格缺口／待確認」。
+> 本文件的格式已全部定案（2026-12-08）。原本的規格缺口與定案結果集中在文末「已定案紀錄」。
 
 排程器（`pipeline_scheduler`）與所有模組之間的契約，共四項接點：
 
 1. ROS 2 訊息套件 `pipeline_scheduler_msgs`：指揮與接線公告（D44、D47）
-2. `module.toml`：模組宣告自己的輸入與輸出（D32）
-3. 排程器 `config.toml`：步驟、接線、觸發模式、輸出（D11、D12、D14、D44）
+2. `module.toml`：模組宣告自己的輸入、輸出與讀取的請求參數（D32）
+3. 排程器 `config.toml`：步驟、外部輸入、接線、觸發模式、時限、輸出（D11、D12、D14、D44）
 4. 接線公告在 node 參數分層中的位置（D46、D50）
 
-排程器是通用元件（D2）：本契約**不依賴** `vision_interfaces`，下文的 vision 型別只是範例。資料直接在模組之間傳，不經過排程器（D44）；排程器只比對型別字串，不認得任何資料型別。
+排程器是通用元件（D2）：本契約**不依賴** `vision_interfaces`，下文的 vision 型別只是範例。資料直接在模組之間傳，不經過排程器（D44）；排程器只比對型別字串，不認得任何資料型別。請求參數（`params`）是少量控制值，不是資料，因此 D44 仍成立。
 
 ---
 
 ## 1. 訊息套件 `pipeline_scheduler_msgs`（D47）
 
-套件位於 repo 根目錄 `pipeline_scheduler_msgs/`（ament_cmake＋rosidl），只依賴 `builtin_interfaces`。命名與欄位規則照 Autoware message-guidelines（node-spec「採用的外部規範」）。
+套件位於 repo 根目錄 `pipeline_scheduler_msgs/`（ament_cmake＋rosidl），依賴 `builtin_interfaces` 與 `diagnostic_msgs`（`KeyValue`）。命名與欄位規則照 Autoware message-guidelines（node-spec「採用的外部規範」）。
 
 列舉值用 `uint8` 常數，**從 1 起編；`0` 保留為「未設定」，收到 0 視為無效訊息**。
 
-| 型別 | 用途 | 狀態 |
-|---|---|---|
-| `srv/Run` | 使用端請求排程器跑一次 pipeline | 暫定（待 S3） |
-| `msg/StepCommand` | 排程器指揮模組跑某一步 | 暫定（待 S3） |
-| `msg/StepStatus` | 模組回報步驟狀態；action log 來源 | |
-| `msg/Wiring` | 接線公告（完整接線表） | |
-| `msg/WiringEntry` | `Wiring` 的元素 | |
+| 型別 | 用途 |
+|---|---|
+| `srv/Run` | 使用端請求排程器跑一次 pipeline |
+| `msg/StepCommand` | 排程器指揮模組跑某一步 |
+| `msg/StepStatus` | 模組回報步驟狀態；action log 來源 |
+| `msg/Wiring` | 接線公告（完整接線表） |
+| `msg/WiringEntry` | `Wiring` 的元素 |
 
-### 1.1 `srv/Run` — 使用端請求排程器跑一次 pipeline【暫定，待 S3 定案】
+### 1.1 `srv/Run` — 使用端請求排程器跑一次 pipeline
 
 | 方向 | 欄位 | 型別 | 說明 |
 |---|---|---|---|
-| 請求 | `pipeline` | `string` | 要跑的 pipeline 名稱（`config.toml` 的 `[pipeline].name`） |
+| 請求 | `pipeline` | `string` | 要跑的 pipeline 名稱（`config.toml` 的 `[pipeline].name`）。一個排程器可管多條 pipeline；名稱不存在 → `accepted=false` |
 | 請求 | `outputs` | `string[]` | 要哪些輸出（`[[output]].name`）；空＝全部（D29）。排程器依此往回推，只跑需要的步驟 |
-| 請求 | `deadline_ms` | `uint32` | 整個請求的時限（毫秒）；`0` 的意義待定（見缺口 G5） |
-| 回應 | `request_id` | `string` | 排程器產生的請求編號；`accepted == false` 時為空字串 |
+| 請求 | `deadline_ms` | `uint32` | 整個請求的時限（毫秒）；`0`＝用 `[pipeline] timeout_ms`，因此每個請求都有時限 |
+| 請求 | `params` | `diagnostic_msgs/KeyValue[]` | 請求參數（例：`storage_level`）。排程器原樣放進每個 `StepCommand.params`。每個 key 都必須由這條 pipeline 用到的某個模組在 `[request_params]` 宣告，否則 `accepted=false`，`reason` 指出該 key |
+| 回應 | `request_id` | `string` | 排程器產生的請求編號，在該排程器執行期間唯一；使用端不產生。`accepted == false` 時為空字串 |
 | 回應 | `accepted` | `bool` | 是否受理 |
-| 回應 | `reason` | `string` | 不受理的原因（例：未知的 pipeline、未知的 output 名稱）；受理時為空字串 |
+| 回應 | `reason` | `string` | 不受理的原因（例：未知的 pipeline、未知的 output 名稱、未宣告的請求參數）；受理時為空字串 |
 
-> S3：D40 的「請求帶兩組範例（A、B）」目前在 `Run` 沒有欄位可放。若 S3 定為範例以名稱發布到 transient local topic、不經過 `Run`，請求欄位可維持上表；若改為請求帶範例或帶「分支參數」，請求欄位會變。
+範例影像（prompt）**不經過** `Run`：它們以名稱發布在 transient local topic 上，是 pipeline 的外部輸入（`config.toml` 的 `[[input]]`），不帶 request_id。兩組範例 A、B（D40）用同一模組的兩個步驟實例（`seg_a`、`seg_b`），各接自己的 prompt topic；排程器不分發資料（D44）。
 
 ```text
 # srv/Run.srv
-# 暫定：欄位待 pipeline_scheduler#2 的 request/prompt 流程討論（S3）定案
 string pipeline
 string[] outputs
 uint32 deadline_ms
+diagnostic_msgs/KeyValue[] params
 ---
 string request_id
 bool accepted
@@ -58,23 +59,21 @@ string reason
 
 ```sh
 ros2 service call /pipeline_scheduler/run pipeline_scheduler_msgs/srv/Run \
-  "{pipeline: demo, outputs: ['2d'], deadline_ms: 2000}"
+  "{pipeline: demo, outputs: ['2d'], deadline_ms: 0, params: [{key: storage_level, value: '2'}]}"
 # response: request_id='r-000042', accepted=True, reason=''
 ```
 
-### 1.2 `msg/StepCommand` — 排程器告訴模組「這個請求要跑你這步」【暫定，待 S3 定案】
+### 1.2 `msg/StepCommand` — 排程器告訴模組「這個請求要跑你這步」
 
 | 欄位 | 型別 | 說明 |
 |---|---|---|
-| `request_id` | `string` | 請求編號；`CONTINUOUS` 由 realtime 步驟發出時的值待定（見缺口 G6） |
-| `step` | `string` | 步驟名稱（`config.toml` 的 `[[step]].name`），模組據此判斷是不是給自己的（見缺口 G3） |
+| `request_id` | `string` | 請求編號；`CONTINUOUS` 時為啟動該持續模式的請求編號 |
+| `step` | `string` | 步驟名稱（`config.toml` 的 `[[step]].name`）。所有步驟共用一個 topic，node 只處理 `step` 等於自己參數 `scheduler.step` 的訊息 |
 | `mode` | `uint8` | `ONCE=1`：跑一次；`CONTINUOUS=2`：持續跑；`STOP=3`：停止；`0`＝未設定（無效訊息） |
-
-> S3：分岔「seggpt 對範例 A、B 各跑一次」若採「`StepCommand` 帶參數」（例：`prompt_name`），這裡會多一個欄位；若採「兩個實例＋兩條接線」，維持上表。本文件的 `config.toml` 範例採後者。
+| `params` | `diagnostic_msgs/KeyValue[]` | `Run.params` 原樣轉送。模組只讀自己 `[request_params]` 宣告的 key |
 
 ```text
 # msg/StepCommand.msg
-# 暫定：欄位待 pipeline_scheduler#2 的 request/prompt 流程討論（S3）定案
 # mode: 0 = unset (treated as an invalid message).
 uint8 ONCE=1
 uint8 CONTINUOUS=2
@@ -83,6 +82,7 @@ uint8 STOP=3
 string request_id
 string step
 uint8 mode
+diagnostic_msgs/KeyValue[] params
 ```
 
 範例：
@@ -91,6 +91,7 @@ uint8 mode
 request_id: r-000042
 step: seg_a
 mode: 1   # ONCE
+params: [{key: storage_level, value: "2"}]
 ```
 
 ### 1.3 `msg/StepStatus` — 模組回報，也是 action log 的來源（D44 第 3 點）
@@ -103,6 +104,8 @@ mode: 1   # ONCE
 | `detail` | `string` | `FAILED`／`TIMEOUT`／`SKIPPED` 時寫明原因；其他可空 |
 | `duration_ms` | `uint32` | 從 `STARTED` 到這次回報的耗時；`STARTED` 時為 0 |
 | `stamp` | `builtin_interfaces/Time` | 回報時間 |
+
+請求是否逾時（`TIMEOUT`）由排程器依 `timeout_ms` 判定。
 
 ```text
 # msg/StepStatus.msg
@@ -134,25 +137,27 @@ stamp: {sec: 1796745600, nanosec: 0}
 
 ### 1.4 `msg/Wiring` ＋ `msg/WiringEntry` — 接線公告（D46 第 4 層）
 
-ROS IDL 不支援匿名結構陣列，`entries` 需要一個元素型別，因此另有 `WiringEntry`【草案】（issue 只列四個型別，這是第五個）。
+ROS IDL 不支援匿名結構陣列，`entries` 需要一個元素型別，因此另有 `WiringEntry`（issue 只列四個型別，這是第五個）。
 
 `Wiring`：
 
 | 欄位 | 型別 | 說明 |
 |---|---|---|
-| `entries` | `WiringEntry[]` | 這次公告的**完整**接線表（不是增量）【草案】 |
+| `entries` | `WiringEntry[]` | 這次公告的**完整**接線表（不是增量），取代前一份 |
 
 `WiringEntry`：
 
 | 欄位 | 型別 | 說明 |
 |---|---|---|
-| `module` | `string` | 接收者識別（issue 原文為 module；多實例時不足以區分，見缺口 G3） |
-| `port` | `string` | port 名稱，對應 node 的 `~/input/<port>` 或 `~/output/<port>` |
+| `step` | `string` | 這個 port 所屬的步驟名稱；node 以參數 `scheduler.step`（部署參數檔設定）得知自己是哪一步，同一模組的多個實例因此可區分 |
+| `port` | `string` | port 名稱，對應 node 的 `~/input/<port>` 或 `~/output/<port>`；同一模組的 port 名稱在 inputs、outputs 之間唯一，因此不需要方向欄位 |
 | `topic` | `string` | 實際 topic，絕對名稱 |
+
+接線表的內容由 contract crate 的 `wiring_table(config, ns)` 產生：每個有接上的 (步驟, port) 一筆，依 config 順序：先是每條 wire 的兩端（同一輸出分岔時只列一次），再是 `[[input]]` 接的輸入（外部 topic），最後是只被 `[[output]]` 取用的輸出 port（產生的 topic）。
 
 ```text
 # msg/WiringEntry.msg
-string module
+string step
 string port
 string topic
 
@@ -162,38 +167,43 @@ WiringEntry[] entries
 
 範例見第 4 章。
 
-### 1.5 topic、service 名稱與 QoS【草案，issue 未寫】
+### 1.5 topic、service 名稱與 QoS
 
 排程器 node 名稱 `pipeline_scheduler`，照 node-spec 用 private 名稱、可改 namespace。所有 endpoint 明確設定 QoS（node-spec「QoS」）。
 
 | 名稱 | 種類 | 方向 | QoS |
 |---|---|---|---|
 | `~/run` | service `Run` | 使用端 → 排程器 | service 預設 |
-| `~/step_command` | topic `StepCommand` | 排程器 → 模組（廣播，模組依 `step` 過濾） | reliable、volatile、keep last 10 |
+| `~/step_command` | topic `StepCommand` | 排程器 → 模組（一個 topic，模組依 `step` 過濾） | reliable、volatile、keep last 10 |
 | `~/step_status` | topic `StepStatus` | 模組 → 排程器 | reliable、volatile、keep last 100 |
-| `~/wiring` | topic `Wiring` | 排程器 → 模組 | reliable、**transient local**、keep last 1（issue 明文 transient local） |
+| `~/wiring` | topic `Wiring` | 排程器 → 模組 | reliable、**transient local**、keep last 1 |
+
+資料 topic 的名稱由排程器依**輸出端**產生：`/<排程器 ns>/<pipeline>/<step>/<port>`（contract crate 的 `wire_topics(config, ns)`）。一個輸出 port 只有一個 topic：同一個輸出接多條 wire 時共用同一個 topic；`[[wire]] topic` 可覆寫，但同一輸出的所有 wire 必須都寫相同的 `topic` 或都不寫，否則是接線錯誤。
 
 ---
 
 ## 2. `module.toml`（D32）
 
-每個模組在自己的 repo 宣告輸入與輸出，排程器據此檢查接線。不是 ROS param，不進參數分層（D50）。
+每個模組在自己的 repo 宣告輸入、輸出與讀取的請求參數，排程器據此檢查接線與請求。不是 ROS param，不進參數分層（D50）。
 
 | 鍵 | 必填 | 說明 |
 |---|---|---|
-| `[module].name` | 是 | 模組名稱；snake_case（目前 crate 不檢查，見缺口 G17），等於 node 名稱【草案：等於 node 名稱】 |
-| `[[inputs]].port` | 是 | 輸入 port 名稱，snake_case（目前 crate 不檢查，見缺口 G17）；node 端為 `~/input/<port>` |
-| `[[inputs]].type` | 是 | 訊息型別，完整名稱 `<package>/msg/<Type>`（目前 crate 不檢查格式，見缺口 G16） |
+| `[module].name` | 是 | 模組名稱，等於 node 名稱 |
+| `[[inputs]].port` | 是 | 輸入 port 名稱；node 端為 `~/input/<port>` |
+| `[[inputs]].type` | 是 | 訊息型別，只接受 `<package>/msg/<Type>` |
 | `[[outputs]].port` | 是 | 輸出 port 名稱；node 端為 `~/output/<port>` |
 | `[[outputs]].type` | 是 | 同上 |
+| `[request_params].keys` | 否 | 這個模組讀取的 `Run.params` key（字串陣列）；省略整個 `[request_params]`＝不讀任何請求參數 |
 
 規則（contract crate 實作）：
 
-- 型別比對：**字串完全相同**才算相符（例：`vision_interfaces/msg/Frame` 與 `other_msgs/msg/Frame` 不相符）【lead 暫定】。
+- 型別格式：只接受 `<pkg>/msg/<Type>`，三段都不可為空，中間必須是 `msg`；解析時就檢查，錯誤訊息含該字串（例：`pkg/Type`、`pkg/srv/X` 都會被拒）。
+- 型別比對：**字串完全相同**才算相符（例：`vision_interfaces/msg/Frame` 與 `other_msgs/msg/Frame` 不相符）。
 - 不接受未知欄位（打錯鍵名直接解析失敗）。
-- 名稱不可為空：`[module].name`、`port`、`type` 都不可為空字串。
-- 同一模組同一邊的 port 不可重複：inputs 之間不可重複、outputs 之間不可重複。input 與 output 可否同名見缺口 G8。
+- 名稱不可為空：`[module].name`、`port`、`type`、`[request_params].keys` 的每個 key 都不可為空字串。
+- port 名稱在同一模組內唯一：inputs 與 outputs 之間不可同名（解析錯誤）；同一邊重複由接線檢查回報。
 - 沒有輸入或沒有輸出的模組可省略對應的陣列（例：相機只有輸出）。
+- 排程器如何找到這些檔案：`config.toml` 的 `[modules] paths`；contract crate 的 API 只收已解析的 `ModuleSpec` 清單。
 
 範例（issue 原樣）：
 
@@ -239,44 +249,84 @@ name = "broken"
 port = "image"
 ```
 
+錯誤範例（解析失敗：型別不是 `<pkg>/msg/<Type>`；input 與 output 同名）：
+
+```toml-invalid
+[module]
+name = "broken"
+
+[[inputs]]
+port = "image"
+type = "demo_msgs/Frame"
+
+[[outputs]]
+port = "image"
+type = "demo_msgs/msg/Frame"
+```
+
 ---
 
-## 3. 排程器 `config.toml` 接線格式（D11、D12、D14、D44）【lead 暫定】
+## 3. 排程器 `config.toml` 接線格式（D11、D12、D14、D44）
 
 | 區塊 | 鍵 | 必填 | 說明 |
 |---|---|---|---|
 | `[pipeline]` | `name` | 是 | pipeline 名稱，`Run.pipeline` 用它 |
 | | `mode` | 是 | `realtime`（持續跑）或 `on_request`（按請求觸發）；步驟的預設值（D11、D12） |
-| `[[step]]` | `name` | 是 | 步驟名稱，pipeline 內唯一；`StepCommand.step`／`StepStatus.step` 用它 |
+| | `timeout_ms` | 是 | 請求的預設時限（毫秒，必須大於 0）；`Run.deadline_ms = 0` 時使用。程式裡沒有預設值，缺少或為 0 就是設定錯誤 |
+| `[modules]` | `paths` | 否 | `module.toml` 所在路徑的陣列；整個 `[modules]` 可省略 |
+| `[[step]]` | `name` | 是 | 步驟名稱；`StepCommand.step`／`StepStatus.step`／`WiringEntry.step` 與 node 參數 `scheduler.step` 用它 |
 | | `module` | 是 | 對應某份 `module.toml` 的 `[module].name` |
 | | `mode` | 否 | 覆寫 `pipeline.mode`（D12）；省略時等於 `pipeline.mode` |
 | | `after` | 否 | 額外的先後順序（不帶資料的依賴），值為步驟名稱陣列 |
+| | `timeout_ms` | 否 | 這一步的時限（毫秒，有寫就必須大於 0）；由排程器判定逾時 |
+| `[[input]]` | `name` | 是 | pipeline 外部輸入的名稱（例：範例影像、相機） |
+| | `topic` | 是 | 外部 topic，絕對名稱 |
+| | `type` | 是 | 訊息型別 `<pkg>/msg/<Type>` |
+| | `to` | 是 | `<步驟>.<輸入 port>` |
 | `[[wire]]` | `from` | 是 | `<步驟>.<輸出 port>` |
 | | `to` | 是 | `<步驟>.<輸入 port>` |
+| | `topic` | 否 | 覆寫產生的 topic 名稱（不可為空字串）；同一輸出的所有 wire 必須一致 |
 | `[[output]]` | `name` | 是 | 對外輸出名稱，`Run.outputs` 用它（D14、D29） |
 | | `from` | 是 | `<步驟>.<輸出 port>` |
+
+步驟用 `[[step]]` 陣列＋`name`（D12 的 `[step.<name>]` 寫法的細化），便於保序。
+
+**步驟名稱在整個排程器內唯一**：一個排程器可載入多條 pipeline，但所有步驟共用一個 `StepCommand` topic，node 以 `scheduler.step` 認領自己的步驟，因此不同 pipeline 也不可有同名步驟。`check_wiring` 一次只看一份 config，只檢查單一 pipeline 內的重複；跨 pipeline 的唯一性由載入多條 pipeline 的排程器負責。
 
 解析規則（`PipelineConfig::from_toml_str`）：
 
 - 不接受未知欄位（打錯鍵名直接解析失敗）。
-- 名稱不可為空：`pipeline.name`、`step.name`、`step.module`、`output.name` 都不可為空字串。
+- `[pipeline] timeout_ms` 必填；`[pipeline] timeout_ms` 與 `[[step]] timeout_ms` 都不可為 0（0 不是時限；「用預設值」只在 `Run.deadline_ms = 0` 表達）。
+- 名稱不可為空：`pipeline.name`、`step.name`、`step.module`、`input.name`、`input.topic`、`wire.topic`（有寫時）、`output.name` 都不可為空字串。
+- `[[input]].type` 只接受 `<pkg>/msg/<Type>`。
 - `mode` 只能是 `realtime` 或 `on_request`。
 - endpoint 寫成 `<步驟>.<port>`，在第一個 `.` 切開，兩邊都不可為空。
 
-接線檢查規則（`check_wiring`）：
+接線檢查規則（`check_wiring`；`check_pipeline` 另外回傳警告）：
 
-1. 型別相符：`wire.from` 的輸出型別 ＝ `wire.to` 的輸入型別（字串完全相同）。
-2. 引用存在：`wire`／`output`／`after` 引用的步驟存在；`step.module` 找得到 `module.toml`；`wire.from`、`output.from` 是該模組的輸出 port，`wire.to` 是輸入 port。
-3. 每個輸入都有接（見缺口 G1：外部輸入）。
-4. 同一輸入只接一次【lead 推論，issue 未明文】。
+1. 型別相符：`wire.from` 的輸出型別 ＝ `wire.to` 的輸入型別；`[[input]].type` ＝ 它接的輸入型別（字串完全相同）。
+2. 引用存在：`wire`／`input`／`output`／`after` 引用的步驟存在；`step.module` 找得到 `module.toml`；`wire.from`、`output.from` 是該模組的輸出 port，`wire.to`、`input.to` 是輸入 port。錯誤指出位置（`wire[i]`、`input "<name>"`、`output "<name>"`、`after of step "<name>"`）。
+3. 每個輸入都有接：由 `[[wire]]` 或 `[[input]]` 接。
+4. 同一輸入只接一次（wire 與 input 合計）。
 5. 步驟名稱、輸出名稱不可重複。
-6. wire 與 `after` 合起來不可成環。
-7. 一個輸出可接多個輸入（分岔）；一步可有多個輸入來自不同步（同步，D2）。
-8. 一次回報所有錯誤；每則錯誤指出步驟與 port（驗收關卡）。
+6. wire 與 `after` 合起來不可成環（錯誤）。
+7. `on_request` 步驟的輸出不可接到 `realtime` 步驟（錯誤）；`realtime` → `on_request` 允許（按請求的步驟拿最新一筆）。
+8. 一個輸出 port 只有一個 topic：從同一輸出出發的 wire，`topic` 必須全部相同或全部省略。
+9. 一個輸出可接多個輸入（分岔）；一步可有多個輸入來自不同步（同步，D2）。
+10. 不在任何 `[[output]]` 上游（經由 wire 或 `after`）的步驟：**警告**，不是錯誤（`check_pipeline` 的 `warnings`）。
+11. 一次回報所有錯誤；每則錯誤指出步驟與 port（驗收關卡）。
+
+topic 唯一檢查（`check_topics(config, ns)`；預設 topic 含排程器 ns，因此要傳 ns）：
+
+1. 兩個不同的輸出 port 不可落在同一個 topic（覆寫成同名，或覆寫撞到另一個 port 的預設名稱，包含只被 `[[output]]` 取用的 port）。
+2. 輸出 port 的 topic 不可等於任何 `[[input]]` 的 topic。
+3. 同一個 port 被 wire 與 `[[output]]` 同時取用，只算一個 topic，不算撞名。
+
+請求參數檢查（`check_request_params(config, modules, keys)`）：每個 key 都必須由這條 pipeline 的步驟用到的某個模組在 `[request_params]` 宣告；一次回報所有未宣告的 key。排程器據此對 `Run` 回 `accepted=false`。
 
 ### 3.1 完整範例（可通過檢查）
 
-小 pipeline：`src` 的畫面分岔給 `seg_a`、`seg_b`，`cmp` 等兩者到齊後比較。不含 pipeline 外部輸入，型別用示意的 `demo_msgs`。
+小 pipeline：`src` 的畫面分岔給 `seg_a`、`seg_b`，兩者各接自己的範例 topic（外部輸入），`cmp` 等兩者到齊後比較。型別用示意的 `demo_msgs`。
 
 用到的三份 `module.toml`：
 
@@ -293,9 +343,16 @@ type = "demo_msgs/msg/Frame"
 [module]
 name = "seg"
 
+[request_params]
+keys = ["seg_threshold"]
+
 [[inputs]]
 port = "image"
 type = "demo_msgs/msg/Frame"
+
+[[inputs]]
+port = "prompt"
+type = "demo_msgs/msg/Prompt"
 
 [[outputs]]
 port = "mask"
@@ -305,6 +362,9 @@ type = "demo_msgs/msg/Mask"
 ```toml
 [module]
 name = "cmp"
+
+[request_params]
+keys = ["storage_level"]
 
 [[inputs]]
 port = "left"
@@ -325,6 +385,10 @@ type = "demo_msgs/msg/Result"
 [pipeline]
 name = "demo"
 mode = "on_request"
+timeout_ms = 3000            # Run.deadline_ms = 0 時用這個
+
+[modules]
+paths = ["modules/camera", "modules/seg", "modules/cmp"]
 
 [[step]]
 name = "src"
@@ -334,16 +398,31 @@ mode = "realtime"            # 前處理持續跑，按請求的步驟拿最新�
 [[step]]
 name = "seg_a"
 module = "seg"
+timeout_ms = 1000
 
 [[step]]
 name = "seg_b"
 module = "seg"               # 同一模組第二個實例
+timeout_ms = 1000
 
 [[step]]
 name = "cmp"
 module = "cmp"
 
-# 分岔：src.frame 接兩個輸入
+# 外部輸入：範例 A、B 以名稱發布在 transient local topic
+[[input]]
+name = "prompt_a"
+topic = "/vision/prompt/a"
+type = "demo_msgs/msg/Prompt"
+to = "seg_a.prompt"
+
+[[input]]
+name = "prompt_b"
+topic = "/vision/prompt/b"
+type = "demo_msgs/msg/Prompt"
+to = "seg_b.prompt"
+
+# 分岔：src.frame 接兩個輸入（共用同一個 topic）
 [[wire]]
 from = "src.frame"
 to   = "seg_a.image"
@@ -360,6 +439,7 @@ to   = "cmp.left"
 [[wire]]
 from = "seg_b.mask"
 to   = "cmp.right"
+topic = "/vision/demo/mask_b"   # 覆寫產生的名稱
 
 [[output]]
 name = "2d"
@@ -370,14 +450,17 @@ name = "mask_a"              # 也可取中間步驟的輸出
 from = "seg_a.mask"
 ```
 
-### 3.2 vision 第一版（目前無法通過檢查）
+以 `ns = "vision"` 產生的 topic：`src.frame` → `/vision/demo/src/frame`、`seg_a.mask` → `/vision/demo/seg_a/mask`、`seg_b.mask` → `/vision/demo/mask_b`（覆寫）、`cmp.result` → `/vision/demo/cmp/result`（只被 `[[output]]` 取用）。
 
-下例**過不了**目前的檢查，因為 `seg_a.prompt`、`seg_b.prompt` 這類**來自 pipeline 外部**的輸入（範例影像、相機、深度影像）不是任何步驟的輸出，以現行格式無法表達，會被判為「輸入沒接」（缺口 G1）。另外 `frame_source`、`mask_compare` 的 `module.toml` 也尚未定。因此標為 `toml-invalid`，只作格式示意。
+### 3.2 vision 第一版（格式示意）
 
-```toml-invalid
+外部輸入（範例影像）以 `[[input]]` 表達。`frame_source`、`mask_compare` 的 `module.toml` 尚未寫，因此這份 config 能解析，但要等那兩份 `module.toml` 出現才能通過接線檢查。
+
+```toml
 [pipeline]
 name = "vision_v1"
 mode = "on_request"
+timeout_ms = 5000
 
 [[step]]
 name = "src"
@@ -390,7 +473,7 @@ module = "seggpt_rs"
 
 [[step]]
 name = "seg_b"
-module = "seggpt_rs"         # 同一模組第二個實例（S3 建議的「兩個實例」作法）
+module = "seggpt_rs"         # 同一模組第二個實例
 
 [[step]]
 name = "cmp"
@@ -399,6 +482,18 @@ module = "mask_compare"
 [[step]]
 name = "depth"
 module = "vision_depth"
+
+[[input]]
+name = "prompt_a"
+topic = "/vision/prompt/a"
+type = "vision_interfaces/msg/Prompt"
+to = "seg_a.prompt"
+
+[[input]]
+name = "prompt_b"
+topic = "/vision/prompt/b"
+type = "vision_interfaces/msg/Prompt"
+to = "seg_b.prompt"
 
 [[wire]]
 from = "src.frame"
@@ -437,8 +532,10 @@ from = "depth.geometry"
 
 ```text
 type mismatch: seg_a.mask (demo_msgs/msg/Mask) -> seg_b.image (demo_msgs/msg/Frame)
+input "prompt_b" (demo_msgs/msg/Frame) -> seg_b.prompt (demo_msgs/msg/Prompt): type mismatch
 wire[2]: step "seg_a" has no output port "masks"
 wire[3]: step "cmp" has no input port "rigth"
+input "prompt_b": unknown step "ghost"
 output "2d": unknown step "nope"
 after of step "cmp": unknown step "ghost"
 step "extra" uses module "missing_mod", which has no module.toml
@@ -448,11 +545,32 @@ duplicate step name "seg_a"
 duplicate output name "2d"
 module "seg" declares port "image" more than once on the same side
 cycle between steps: src, seg_a, seg_b, cmp
+on_request step "seg_a" feeds realtime step "cmp"
+output src.frame is wired with different topics: default, "/custom/frame_b"
+```
+
+`check_topics`（`ns = "vision"`）：
+
+```text
+outputs seg_a.mask and seg_b.mask both publish on topic "/shared"
+output seg_a.mask publishes on topic "/vision/prompt/a", which is the topic of input "prompt_a"
+```
+
+`check_pipeline` 的警告：
+
+```text
+step "sink" is not upstream of any output
+```
+
+`check_request_params`：
+
+```text
+request parameter "bogus_key" is not declared by any module of the pipeline
 ```
 
 說明：
 
-- 只要 wire 的 `to` 端是存在的輸入 port，該輸入就算有接；`from` 端錯誤只報一次，不再連帶報「輸入沒接」。
+- 只要 wire 或 input 的 `to` 端是存在的輸入 port，該輸入就算有接；`from` 端錯誤只報一次，不再連帶報「輸入沒接」。
 - 上游步驟的模組找不到時，只報 `uses module ... which has no module.toml`；它的 port 不再檢查，下游輸入也不連帶報錯。
 - 上例 `wire[3]` 寫錯 port 名稱時，`cmp.right` 確實沒有被任何 wire 接到，因此另外報 `input cmp.right is not connected`。
 
@@ -463,9 +581,12 @@ invalid TOML: TOML parse error at line 21, column 1
    |
 21 | afer = ["src"]
    | ^^^^
-unknown field `afer`, expected one of `name`, `module`, `mode`, `after`
+unknown field `afer`, expected one of `name`, `module`, `mode`, `after`, `timeout_ms`
 
 [[step]].name must not be empty
+invalid message type "demo_msgs/Frame": expected "<pkg>/msg/<Type>"
+port "image" is declared as both an input and an output
+[pipeline].timeout_ms must be greater than 0
 ```
 
 ---
@@ -479,62 +600,76 @@ node 的每個 port 的實際 topic 依下列分層決定，**後面的蓋過前
 | 1 | repo 內預設參數檔 `config/<node>.param.yaml`（含 `~/input/<port>` 慣例） | node-spec | `~/input/frame` → `/vision/seg_a/seggpt_rs/input/frame` |
 | 2 | 部署用參數檔 `topics.input.<port>` | node-spec | `/cam1/image` |
 | 3 | 啟動時 ROS param `-p topics.input.frame:=…` 或 remap | node-spec | `/cam2/image` |
-| **4** | **排程器 `Wiring` 公告**（可選，執行中生效，不用重啟） | **本契約** | `/pipeline_scheduler/vision_v1/src/frame` |
+| **4** | **排程器 `Wiring` 公告**（可選，執行中生效，不用重啟） | **本契約** | `/vision/vision_v1/src/frame` |
 
-規則【草案，除第 1、2 點外 issue 未寫】：
+規則：
 
-1. 公告的 entry 指定某 port → topic 時，蓋過第 1–3 層的結果；`port` 對應 `~/input/<port>` 或 `~/output/<port>`（issue 明文）。
-2. 合併在 ROS 外層做，核心只拿到合併後的 topic 名稱（D9）；node-spec 只保留第 4 層掛點，訊息與行為由本 repo 的整合套件提供（D50，第二刀）。
-3. 公告沒提到的 port：維持第 1–3 層的結果。
-4. 公告是完整接線表；新公告取代舊公告。之前被公告覆蓋、這次沒提到的 port 回到第 1–3 層的結果（見缺口 G9）。
-5. node 收到公告後重建受影響的 publisher／subscriber。
-6. `Wiring` 用 transient local，晚啟動的 node 也會拿到最新一份。
-7. 第 4 層可在 node 的設定中關閉（D46）；參數名稱見缺口 G10。
+1. node 以參數 `scheduler.step`（部署參數檔設定）得知自己的步驟名，只套用 `step` 等於它的 entry；`port` 對應 `~/input/<port>` 或 `~/output/<port>`。
+2. 公告的 entry 指定某 port → topic 時，蓋過第 1–3 層的結果。
+3. 合併在 ROS 外層做，核心只拿到合併後的 topic 名稱（D9）；node-spec 只保留第 4 層掛點，訊息與行為由本 repo 的整合套件提供（D50）。
+4. 公告沒提到的 port：維持第 1–3 層的結果。
+5. 公告是完整接線表；新公告取代舊公告。之前被公告覆蓋、這次沒提到的 port 回到第 1–3 層的結果。排程器停止時，node 保留最後一份公告。
+6. node 收到公告後重建受影響的 publisher／subscriber。
+7. `Wiring` 用 transient local，晚啟動的 node 也會拿到最新一份。
+8. 第 4 層可在 node 的設定中關閉（D46）：參數 `scheduler.wiring.enabled`（bool，在參數檔給值，程式不寫預設值）。
 
-範例（排程器發布、seg_a 實例收到後的結果）：
+範例（排程器 ns 為 `vision`，pipeline `vision_v1`；seg_a 實例只套用 `step: seg_a` 的三筆 entry）：
 
 ```yaml
-# Wiring
+# Wiring（3.2 的 config 經 wiring_table(config, "vision") 產生的完整表）
 entries:
-  - {module: seggpt_rs, port: frame,        topic: /pipeline_scheduler/vision_v1/src/frame}
-  - {module: seggpt_rs, port: segmentation, topic: /pipeline_scheduler/vision_v1/seg_a/segmentation}
-  - {module: vision_depth, port: segmentation, topic: /pipeline_scheduler/vision_v1/seg_a/segmentation}
+  - {step: src,   port: frame,        topic: /vision/vision_v1/src/frame}
+  - {step: seg_a, port: frame,        topic: /vision/vision_v1/src/frame}
+  - {step: seg_b, port: frame,        topic: /vision/vision_v1/src/frame}
+  - {step: seg_a, port: segmentation, topic: /vision/vision_v1/seg_a/segmentation}
+  - {step: cmp,   port: target,       topic: /vision/vision_v1/seg_a/segmentation}
+  - {step: seg_b, port: segmentation, topic: /vision/vision_v1/seg_b/segmentation}
+  - {step: cmp,   port: reference,    topic: /vision/vision_v1/seg_b/segmentation}
+  - {step: depth, port: segmentation, topic: /vision/vision_v1/seg_a/segmentation}
+  - {step: seg_a, port: prompt,       topic: /vision/prompt/a}
+  - {step: seg_b, port: prompt,       topic: /vision/prompt/b}
+  - {step: cmp,   port: result,       topic: /vision/vision_v1/cmp/result}
+  - {step: depth, port: geometry,     topic: /vision/vision_v1/depth/geometry}
 ```
 
 ```yaml
-# seggpt_rs 部署參數檔（第 2 層）
+# seggpt_rs 部署參數檔（seg_a 實例，第 2 層）
 /**:
   ros__parameters:
+    scheduler:
+      step: seg_a                 # 這個 node 是 seg_a
+      wiring:
+        enabled: true             # 接受第 4 層公告
     topics:
       input:
-        frame: /cam1/image        # 被第 4 層蓋過 → /pipeline_scheduler/vision_v1/src/frame
-        prompt: /vision/prompt_a  # 公告沒提到，維持第 2 層
+        frame: /cam1/image        # 被第 4 層蓋過 → /vision/vision_v1/src/frame
 ```
-
-> 此範例 `module: seggpt_rs` 同時對應 seg_a 與 seg_b 兩個實例，無法區分 → 缺口 G3。
 
 ---
 
-## 規格缺口／待確認
+## 已定案紀錄（原規格缺口表）
 
-依嚴重度排序。標 **S3** 的與系統協調員的 S3 同一件事，不另開。
+以下各項原為本契約的規格缺口，已由系統協調員於 2026-12-08 定案，內容已寫進上文。
 
-| # | 缺口 | 影響 | 建議 |
-|---|---|---|---|
-| G1 | **pipeline 外部輸入無法表達**：seggpt 的 `prompt`（S3 建議發到 transient local topic）、相機、深度影像等不是任何步驟的輸出。目前規則「輸入沒接 → 錯誤」會把它們全判錯（3.2 因此過不了檢查）。 | contract crate 驗收、config 格式 | `config.toml` 加 `[[input]]`（`name`、`topic`、`type`、`to = "<步驟>.<port>"`），或允許 `wire.from` 寫 topic；需 issue 定案 |
-| G2 | **wire 對應的 topic 名稱由誰、怎麼產生**沒寫。D44 只說排程器「設定 ROS 2 topic 名稱」。 | `Wiring` 內容、第 4 層範例 | 排程器依輸出端產生，例 `/<排程器 ns>/<pipeline>/<step>/<port>`；或 config 可選擇性指定 |
-| G3 | **步驟與 node 實例的對應**：`WiringEntry.module`、`StepCommand.step` 無法區分同一模組的多個實例（seg_a／seg_b 正需要）。node 怎麼知道自己是哪一步？ | `Wiring`、`StepCommand`、整合套件 | `WiringEntry.module` 改為 `step`（或 node 完整名稱）；node 以參數（例 `scheduler.step: seg_a`）或 namespace 得知自己的步驟名 |
-| G4 | **S3**：`Run` 請求欄位、`StepCommand` 是否帶參數（`prompt_name`）、request_id 由誰產生與型別（string？uint64？）。 | 1.1、1.2 | 等 S3；本文件已標暫定，`request_id` 暫用 `string` |
-| G5 | `deadline_ms = 0` 的意義（無期限？用 config 預設？），config 沒有預設 deadline 或各步逾時的欄位；TIMEOUT 由誰判定（排程器或模組）。 | `Run`、`StepStatus.TIMEOUT` | 定 `0`＝用 config 預設；在 `[pipeline]`／`[[step]]` 加 `timeout_ms` |
-| G6 | **realtime 步驟的 request_id**：`CONTINUOUS` 時每幀的 `StepStatus.request_id` 填什麼；D14 說同一組結果帶相同編號（請求 ID 或影像時間戳），但資料訊息怎麼帶編號不在本契約。 | `StepStatus`、action log | 說明 CONTINUOUS 時 request_id 為啟動該持續模式的請求，或空字串 |
-| G7 | D12 寫 `[step.<name>]`（以名稱為鍵的 table），lead 暫定用 `[[step]]` 陣列＋`name`。 | config 格式 | 二選一寫進 issue；`[[step]]` 便於保序 |
-| G8 | 同一模組的 input 與 output port 可否同名；`WiringEntry` 沒有方向欄位，若可同名就無法區分 `~/input/x` 與 `~/output/x`。 | module.toml、`WiringEntry` | 規定同一模組 port 名稱在 inputs、outputs 之間也唯一；或 `WiringEntry` 加 `direction` |
-| G9 | `Wiring` 是完整表還是增量；排程器停止或公告撤回時 node 該回到第 1–3 層還是維持最後一份。 | 第 4 層行為 | 完整表、取代舊表；排程器停止時維持最後一份（transient local 本來就保留） |
-| G10 | 關閉第 4 層的參數名稱由誰定（node-spec 待確認第 6 項把它推給本 repo）。 | 第 4 層、整合套件 | 本契約定：`scheduler.wiring.enabled`（bool，在參數檔給值，符合「程式不寫預設值」） |
-| G11 | 指揮訊息的 topic／service 名稱與 QoS issue 沒寫；`StepCommand` 是廣播還是每步一個 topic。 | 1.5 | 用 1.5 的草案；需確認 |
-| G12 | `select_by`（D17，依請求欄位選分支、預設分支）不在 config 格式內，`Run` 也沒有可供選分支的欄位。是否屬於 #2 範圍？ | config 格式、`Run` | 明定 #2 不含、留給 #1；或預留 `[[step]].select_by` |
-| G13 | `module.toml` 的放置位置（模組 repo 的哪個路徑）與排程器如何找到它們（config 列路徑？搜尋目錄？）。 | contract crate API、部署 | config 加 `[modules] paths = [...]`；crate 先只收已解析的 `ModuleSpec` 清單（目前 API 即如此） |
-| G14 | 步驟沒有任何上游也不在任何 output 路徑上，是否算錯（環已定為錯誤）。 | 檢查規則 | 無用步驟給警告或不檢查，留 #1 |
-| G15 | `on_request` 是 lead 命名；D11 只寫「按請求觸發」。`realtime` 步驟接到 `on_request` 步驟的輸入（on_request → realtime）是否允許。 | config 格式 | 寫進 issue 定案 |
-| G16 | 型別字串是否允許 `pkg/Type`（省略 `msg/`）等其他寫法；目前「完全相同」會把等價寫法判為不符。 | 型別比對 | 規定只接受 `<pkg>/msg/<Type>`，解析時就檢查格式 |
-| G17 | `[module].name`、port 名稱、步驟名稱是否必須是 snake_case；目前 crate 只檢查不可為空，不檢查命名格式。 | module.toml、config.toml 解析 | 規定 snake_case（`[a-z][a-z0-9_]*`），解析時就檢查 |
+| # | 項目 | 定案 |
+|---|---|---|
+| G1 | pipeline 外部輸入 | `config.toml` 加 `[[input]]`（`name`、`topic`、`type`、`to = "<步驟>.<port>"`）；被它接的輸入算已接 |
+| G2 | wire 的 topic 名稱 | 排程器依輸出端產生 `/<排程器 ns>/<pipeline>/<step>/<port>`；`[[wire]] topic` 可覆寫；一個輸出 port 只有一個 topic（同一輸出的 wire 覆寫必須一致）；不同輸出 port 不可共用 topic，也不可用 `[[input]]` 的 topic |
+| G3 | 步驟與 node 實例的對應 | `WiringEntry.module` 改為 `step`；node 以參數 `scheduler.step`（部署參數檔設定）得知步驟名 |
+| G4 | 請求與範例流程 | `request_id` 由排程器產生（string，該排程器執行期間唯一），在 `Run` 回應中回傳；範例以名稱發布在 transient local topic，是外部輸入、不帶 request_id；A／B 用同一模組的兩個步驟實例；`Run` 與 `StepCommand` 加 `diagnostic_msgs/KeyValue[] params`，模組以 `[request_params]` 宣告讀取的 key，未宣告的 key 讓 `Run` 不受理 |
+| G5 | 時限 | `deadline_ms = 0`＝用 config 預設；`[pipeline] timeout_ms` 必填（程式不給預設值），各 `timeout_ms` 不可為 0；`[[step]] timeout_ms` 可選；TIMEOUT 由排程器判定 |
+| G6 | CONTINUOUS 的 request_id | 為啟動該持續模式的請求編號 |
+| G7 | 步驟寫法 | `[[step]]` 陣列＋`name`，為 D12 的細化 |
+| G8 | port 同名 | 同一模組的 port 名稱在 inputs 與 outputs 之間唯一；不加方向欄位 |
+| G9 | 接線表語意 | 完整表、取代舊表；排程器停止時保留最後一份 |
+| G10 | 關閉第 4 層的參數 | `scheduler.wiring.enabled`（bool，在參數檔給值） |
+| G11 | 指揮訊息的名稱與 QoS | 採 1.5 的設計：一個 `StepCommand` topic，node 依 `step` 過濾 |
+| G12 | `select_by`（D17） | 不屬於 #2，之後移到 #1；不預留欄位 |
+| G13 | 找到 `module.toml` | `config.toml` 的 `[modules] paths = [...]`；crate API 仍只收已解析的 `ModuleSpec` 清單 |
+| G14 | 環與無用步驟 | 環是錯誤；不在任何輸出上游的步驟是警告 |
+| G15 | 模式名稱與方向 | 保留 `on_request`／`realtime`；realtime → on_request 允許，on_request → realtime 是錯誤 |
+| G16 | 型別字串格式 | 只接受 `<pkg>/msg/<Type>`，解析時檢查 |
+
+## 未納入本次定案
+
+- 命名格式（`[module].name`、port 名稱、步驟名稱是否必須 snake_case）：issue 沒有規定，crate 只檢查不可為空，不檢查命名格式。

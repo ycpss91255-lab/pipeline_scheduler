@@ -1,4 +1,4 @@
-# One module port and the topic it is wired to.
-string module
+# One port of one step and the topic it is wired to.
+string step
 string port
 string topic
