@@ -1,7 +1,7 @@
 //! Wiring check: types on both ends of every wire must match, and errors must
 //! say which step and which port (issue #2, 第一刀 3 + 驗收關卡).
 
-use pipeline_scheduler_contract::{check_wiring, ModuleSpec, PipelineConfig, WiringError};
+use pipeline_scheduler_contract::{check_wiring, ModuleSpec, PipelineConfig, Ref, WiringError};
 
 const FRAME: &str = "demo_msgs/msg/Frame";
 const MASK: &str = "demo_msgs/msg/Mask";
@@ -69,6 +69,8 @@ module = "cmp"
 "#;
 
 /// Fan-out: src.frame feeds seg_a and seg_b.
+/// Wire indices (0-based, config order; used by `Ref::Wire`):
+/// 0 src->seg_a, 1 src->seg_b, 2 seg_a->cmp.left, 3 seg_b->cmp.right; appended wires get 4.
 /// Sync: cmp takes one input from seg_a and one from seg_b.
 const WIRES_OK: &str = r#"
 [[wire]]
@@ -170,19 +172,15 @@ fn type_compare_is_exact_string_match() {
 fn unknown_output_port_on_wire_names_step_and_port() {
     let wires = WIRES_OK.replace("from = \"seg_a.mask\"", "from = \"seg_a.masks\"");
     let errs = errors(STEPS, &wires, OUTPUTS_OK);
+    // cmp.left exists and is the target of a wire, so it counts as connected:
+    // only the bad output port is reported (lead decision, round 4).
+    assert_eq!(errs.len(), 1, "{errs:?}");
     assert!(
-        errs.iter().any(|e| matches!(
-            e,
-            WiringError::UnknownOutputPort { step, port } if step == "seg_a" && port == "masks"
-        )),
-        "{errs:?}"
-    );
-    // cmp.left is then unconnected; that is reported too, but nothing else.
-    assert!(
-        errs.iter().all(|e| matches!(
-            e,
-            WiringError::UnknownOutputPort { .. } | WiringError::UnconnectedInput { .. }
-        )),
+        matches!(
+            &errs[0],
+            WiringError::UnknownOutputPort { step, port, at: Ref::Wire { index: 2 } }
+                if step == "seg_a" && port == "masks"
+        ),
         "{errs:?}"
     );
 }
@@ -194,7 +192,8 @@ fn unknown_input_port_on_wire_names_step_and_port() {
     assert!(
         errs.iter().any(|e| matches!(
             e,
-            WiringError::UnknownInputPort { step, port } if step == "cmp" && port == "rigth"
+            WiringError::UnknownInputPort { step, port, at: Ref::Wire { index: 3 } }
+                if step == "cmp" && port == "rigth"
         )),
         "{errs:?}"
     );
@@ -207,7 +206,11 @@ fn wiring_into_an_output_port_is_unknown_input_port() {
     let errs = errors(STEPS, &wires, OUTPUTS_OK);
     assert_eq!(errs.len(), 1, "{errs:?}");
     assert!(
-        matches!(&errs[0], WiringError::UnknownInputPort { step, port } if step == "seg_a" && port == "mask"),
+        matches!(
+            &errs[0],
+            WiringError::UnknownInputPort { step, port, at: Ref::Wire { index: 4 } }
+                if step == "seg_a" && port == "mask"
+        ),
         "{errs:?}"
     );
 }
@@ -218,9 +221,13 @@ fn wiring_into_an_output_port_is_unknown_input_port() {
 fn wire_from_unknown_step_is_error() {
     let wires = WIRES_OK.replace("from = \"seg_b.mask\"", "from = \"seg_c.mask\"");
     let errs = errors(STEPS, &wires, OUTPUTS_OK);
+    // cmp.right exists, so it still counts as connected: exactly one error.
+    assert_eq!(errs.len(), 1, "{errs:?}");
     assert!(
-        errs.iter()
-            .any(|e| matches!(e, WiringError::UnknownStep { step } if step == "seg_c")),
+        matches!(
+            &errs[0],
+            WiringError::UnknownStep { step, at: Ref::Wire { index: 3 } } if step == "seg_c"
+        ),
         "{errs:?}"
     );
 }
@@ -231,7 +238,10 @@ fn wire_to_unknown_step_is_error() {
     let errs = errors(STEPS, &wires, OUTPUTS_OK);
     assert_eq!(errs.len(), 1, "{errs:?}");
     assert!(
-        matches!(&errs[0], WiringError::UnknownStep { step } if step == "ghost"),
+        matches!(
+            &errs[0],
+            WiringError::UnknownStep { step, at: Ref::Wire { index: 4 } } if step == "ghost"
+        ),
         "{errs:?}"
     );
 }
@@ -242,7 +252,10 @@ fn output_from_unknown_step_is_error() {
     let errs = errors(STEPS, WIRES_OK, &outputs);
     assert_eq!(errs.len(), 1, "{errs:?}");
     assert!(
-        matches!(&errs[0], WiringError::UnknownStep { step } if step == "nope"),
+        matches!(
+            &errs[0],
+            WiringError::UnknownStep { step, at: Ref::Output { name } } if step == "nope" && name == "2d"
+        ),
         "{errs:?}"
     );
 }
@@ -300,7 +313,11 @@ fn output_from_unknown_port_names_step_and_port() {
     let errs = errors(STEPS, WIRES_OK, &outputs);
     assert_eq!(errs.len(), 1, "{errs:?}");
     assert!(
-        matches!(&errs[0], WiringError::UnknownOutputPort { step, port } if step == "cmp" && port == "results"),
+        matches!(
+            &errs[0],
+            WiringError::UnknownOutputPort { step, port, at: Ref::Output { name } }
+                if step == "cmp" && port == "results" && name == "2d"
+        ),
         "{errs:?}"
     );
 }
@@ -311,7 +328,11 @@ fn output_from_input_port_is_unknown_output_port() {
     let errs = errors(STEPS, WIRES_OK, &outputs);
     assert_eq!(errs.len(), 1, "{errs:?}");
     assert!(
-        matches!(&errs[0], WiringError::UnknownOutputPort { step, port } if step == "cmp" && port == "left"),
+        matches!(
+            &errs[0],
+            WiringError::UnknownOutputPort { step, port, at: Ref::Output { name } }
+                if step == "cmp" && port == "left" && name == "2d"
+        ),
         "{errs:?}"
     );
 }
@@ -350,7 +371,8 @@ to   = "cmp.left"
     )));
     assert!(errs.iter().any(|e| matches!(
         e,
-        WiringError::UnknownOutputPort { step, port } if step == "seg_a" && port == "nothing"
+        WiringError::UnknownOutputPort { step, port, at: Ref::Output { name } }
+            if step == "seg_a" && port == "nothing" && name == "x"
     )));
 }
 
@@ -379,15 +401,23 @@ fn display_of_type_mismatch_mentions_steps_ports_and_types() {
 #[test]
 fn display_of_port_errors_mentions_step_and_port() {
     let cases = [
-        WiringError::UnknownOutputPort { step: "s_out".into(), port: "p_out".into() },
-        WiringError::UnknownInputPort { step: "s_in".into(), port: "p_in".into() },
+        WiringError::UnknownOutputPort {
+            step: "s_out".into(),
+            port: "p_out".into(),
+            at: Ref::Output { name: "o".into() },
+        },
+        WiringError::UnknownInputPort {
+            step: "s_in".into(),
+            port: "p_in".into(),
+            at: Ref::Wire { index: 0 },
+        },
         WiringError::UnconnectedInput { step: "s_unc".into(), port: "p_unc".into() },
         WiringError::DuplicateInput { step: "s_dup".into(), port: "p_dup".into() },
     ];
     for err in &cases {
         let (step, port) = match err {
-            WiringError::UnknownOutputPort { step, port }
-            | WiringError::UnknownInputPort { step, port }
+            WiringError::UnknownOutputPort { step, port, .. }
+            | WiringError::UnknownInputPort { step, port, .. }
             | WiringError::UnconnectedInput { step, port }
             | WiringError::DuplicateInput { step, port } => (step.as_str(), port.as_str()),
             _ => unreachable!(),
@@ -398,7 +428,10 @@ fn display_of_port_errors_mentions_step_and_port() {
 
 #[test]
 fn display_of_step_and_module_errors_mentions_names() {
-    assert_mentions(&WiringError::UnknownStep { step: "ghost".into() }, &["ghost"]);
+    assert_mentions(
+        &WiringError::UnknownStep { step: "ghost".into(), at: Ref::After { step: "cmp".into() } },
+        &["ghost"],
+    );
     assert_mentions(
         &WiringError::UnknownModule { step: "extra".into(), module: "missing_mod".into() },
         &["extra", "missing_mod"],
@@ -439,7 +472,10 @@ fn after_referencing_unknown_step_is_error() {
     let errs = errors(&steps, WIRES_OK, OUTPUTS_OK);
     assert_eq!(errs.len(), 1, "{errs:?}");
     assert!(
-        matches!(&errs[0], WiringError::UnknownStep { step } if step == "ghost"),
+        matches!(
+            &errs[0],
+            WiringError::UnknownStep { step, at: Ref::After { step: by } } if step == "ghost" && by == "cmp"
+        ),
         "{errs:?}"
     );
 }
@@ -493,5 +529,98 @@ fn display_of_duplicate_and_cycle_errors_mentions_names() {
     assert_mentions(
         &WiringError::Cycle { steps: vec!["cyc_a".into(), "cyc_b".into()] },
         &["cyc_a", "cyc_b"],
+    );
+}
+
+// ---- 13. round 4: reference locations, duplicate ports, no cascades ---------
+
+#[test]
+fn display_of_unknown_reference_mentions_where_it_was_referenced() {
+    let cases: [(WiringError, &[&str]); 4] = [
+        (
+            WiringError::UnknownStep { step: "ghost".into(), at: Ref::Wire { index: 7 } },
+            &["ghost", "wire", "7"],
+        ),
+        (
+            WiringError::UnknownStep { step: "ghost".into(), at: Ref::After { step: "by_step".into() } },
+            &["ghost", "after", "by_step"],
+        ),
+        (
+            WiringError::UnknownOutputPort {
+                step: "s".into(),
+                port: "p".into(),
+                at: Ref::Output { name: "out_name".into() },
+            },
+            &["s", "p", "output", "out_name"],
+        ),
+        (
+            WiringError::UnknownInputPort { step: "s".into(), port: "p".into(), at: Ref::Wire { index: 5 } },
+            &["s", "p", "wire", "5"],
+        ),
+    ];
+    for (err, needles) in &cases {
+        let text = err.to_string().to_lowercase();
+        for n in *needles {
+            assert!(text.contains(&n.to_lowercase()), "{text:?} should mention {n:?}");
+        }
+    }
+}
+
+#[test]
+fn duplicate_input_port_in_module_is_error() {
+    let mut mods = modules();
+    let dup = mods[1].inputs[0].clone(); // seg.image
+    mods[1].inputs.push(dup);
+    let errs = check_wiring(&config(STEPS, WIRES_OK, OUTPUTS_OK), &mods).unwrap_err();
+    assert!(
+        errs.iter().any(|e| matches!(
+            e,
+            WiringError::DuplicatePort { module, port } if module == "seg" && port == "image"
+        )),
+        "{errs:?}"
+    );
+}
+
+#[test]
+fn duplicate_output_port_in_module_is_error() {
+    let mut mods = modules();
+    let dup = mods[2].outputs[0].clone(); // cmp.result
+    mods[2].outputs.push(dup);
+    let errs = check_wiring(&config(STEPS, WIRES_OK, OUTPUTS_OK), &mods).unwrap_err();
+    assert!(
+        errs.iter().any(|e| matches!(
+            e,
+            WiringError::DuplicatePort { module, port } if module == "cmp" && port == "result"
+        )),
+        "{errs:?}"
+    );
+}
+
+#[test]
+fn display_of_duplicate_port_mentions_module_and_port() {
+    assert_mentions(
+        &WiringError::DuplicatePort { module: "dup_mod".into(), port: "dup_port".into() },
+        &["dup_mod", "dup_port"],
+    );
+}
+
+#[test]
+fn wire_from_step_with_unknown_module_still_connects_downstream_input() {
+    // `extra` has no module.toml; its wire into seg_a.image must still count as
+    // connecting seg_a.image (no UnconnectedInput cascade, lead decision round 4).
+    let steps = format!("{STEPS}\n[[step]]\nname = \"extra\"\nmodule = \"missing_mod\"\n");
+    let wires = WIRES_OK.replace(
+        "from = \"src.frame\"\nto   = \"seg_a.image\"",
+        "from = \"extra.frame\"\nto   = \"seg_a.image\"",
+    );
+    assert_ne!(wires, WIRES_OK, "fixture replace must hit");
+    let errs = errors(&steps, &wires, OUTPUTS_OK);
+    assert_eq!(errs.len(), 1, "{errs:?}");
+    assert!(
+        matches!(
+            &errs[0],
+            WiringError::UnknownModule { step, module } if step == "extra" && module == "missing_mod"
+        ),
+        "{errs:?}"
     );
 }

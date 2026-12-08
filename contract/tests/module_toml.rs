@@ -131,3 +131,51 @@ fn parse_error_is_displayable() {
     let err = ModuleSpec::from_toml_str("[module]\n").unwrap_err();
     assert!(!err.to_string().is_empty());
 }
+
+// ---- round 4: unknown keys and empty names are rejected ----------------------
+
+fn assert_parse_error_mentions(text: &str, key: &str) {
+    match ModuleSpec::from_toml_str(text) {
+        Ok(spec) => panic!("unknown key {key:?} must be rejected, got {spec:?}"),
+        Err(e) => assert!(e.to_string().contains(key), "error {e} should mention {key:?}"),
+    }
+}
+
+#[test]
+fn unknown_key_in_module_table_is_rejected() {
+    assert_parse_error_mentions("[module]\nname = \"m\"\nversion = \"1\"\n", "version");
+}
+
+#[test]
+fn unknown_top_level_table_is_rejected() {
+    // Typo: [[input]] instead of [[inputs]].
+    assert_parse_error_mentions(
+        "[module]\nname = \"m\"\n[[input]]\nport = \"a\"\ntype = \"demo_msgs/msg/A\"\n",
+        "input",
+    );
+}
+
+#[test]
+fn unknown_key_in_port_is_rejected() {
+    assert_parse_error_mentions(
+        "[module]\nname = \"m\"\n[[outputs]]\nport = \"a\"\ntype = \"demo_msgs/msg/A\"\nqos = \"best_effort\"\n",
+        "qos",
+    );
+}
+
+#[test]
+fn empty_module_name_is_rejected() {
+    let res = ModuleSpec::from_toml_str("[module]\nname = \"\"\n");
+    assert!(res.is_err(), "empty [module].name must fail: {res:?}");
+}
+
+#[test]
+fn empty_port_name_is_rejected() {
+    for side in ["inputs", "outputs"] {
+        let text = format!(
+            "[module]\nname = \"m\"\n[[{side}]]\nport = \"\"\ntype = \"demo_msgs/msg/A\"\n"
+        );
+        let res = ModuleSpec::from_toml_str(&text);
+        assert!(res.is_err(), "empty {side} port name must fail: {res:?}");
+    }
+}

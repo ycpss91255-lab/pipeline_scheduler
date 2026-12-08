@@ -158,3 +158,103 @@ fn step_without_module_is_parse_error() {
     );
     assert!(res.is_err(), "step.module is required: {res:?}");
 }
+
+// ---- round 4: unknown keys and empty names are rejected ----------------------
+
+const HEADER: &str = "[pipeline]\nname = \"x\"\nmode = \"realtime\"\n\n[[step]]\nname = \"a\"\nmodule = \"m\"\n";
+
+fn assert_parse_error_mentions(text: &str, key: &str) {
+    match PipelineConfig::from_toml_str(text) {
+        Ok(cfg) => panic!("unknown key {key:?} must be rejected, got {cfg:?}"),
+        Err(e) => assert!(e.to_string().contains(key), "error {e} should mention {key:?}"),
+    }
+}
+
+#[test]
+fn unknown_key_in_step_is_rejected() {
+    // Typo: `mod` instead of `module` (module given too, so only the extra key is wrong).
+    assert_parse_error_mentions(&format!("{HEADER}mod = \"m2\"\n"), "mod");
+}
+
+#[test]
+fn misspelled_after_is_rejected() {
+    assert_parse_error_mentions(&format!("{HEADER}afer = [\"a\"]\n"), "afer");
+}
+
+#[test]
+fn unknown_key_in_pipeline_table_is_rejected() {
+    assert_parse_error_mentions(
+        "[pipeline]\nname = \"x\"\nmode = \"realtime\"\ndeadline = 5\n",
+        "deadline",
+    );
+}
+
+#[test]
+fn plural_outputs_table_is_rejected() {
+    assert_parse_error_mentions(
+        &format!("{HEADER}\n[[outputs]]\nname = \"o\"\nfrom = \"a.p\"\n"),
+        "outputs",
+    );
+}
+
+#[test]
+fn plural_wires_table_is_rejected() {
+    assert_parse_error_mentions(
+        &format!("{HEADER}\n[[wires]]\nfrom = \"a.p\"\nto = \"a.q\"\n"),
+        "wires",
+    );
+}
+
+#[test]
+fn unknown_key_in_wire_is_rejected() {
+    assert_parse_error_mentions(
+        &format!("{HEADER}\n[[wire]]\nfrom = \"a.p\"\nto = \"a.q\"\ntopic = \"/t\"\n"),
+        "topic",
+    );
+}
+
+#[test]
+fn unknown_key_in_output_is_rejected() {
+    assert_parse_error_mentions(
+        &format!("{HEADER}\n[[output]]\nname = \"o\"\nfrom = \"a.p\"\ntype = \"demo_msgs/msg/A\"\n"),
+        "type",
+    );
+}
+
+#[test]
+fn empty_step_name_is_rejected() {
+    let res = PipelineConfig::from_toml_str(
+        "[pipeline]\nname = \"x\"\nmode = \"realtime\"\n[[step]]\nname = \"\"\nmodule = \"m\"\n",
+    );
+    assert!(res.is_err(), "empty step name must fail: {res:?}");
+}
+
+#[test]
+fn empty_step_module_is_rejected() {
+    let res = PipelineConfig::from_toml_str(
+        "[pipeline]\nname = \"x\"\nmode = \"realtime\"\n[[step]]\nname = \"a\"\nmodule = \"\"\n",
+    );
+    assert!(res.is_err(), "empty step module must fail: {res:?}");
+}
+
+#[test]
+fn empty_output_name_is_rejected() {
+    let res = PipelineConfig::from_toml_str(&format!(
+        "{HEADER}\n[[output]]\nname = \"\"\nfrom = \"a.p\"\n"
+    ));
+    assert!(res.is_err(), "empty output name must fail: {res:?}");
+}
+
+#[test]
+fn endpoint_with_empty_step_or_port_is_rejected() {
+    for (from, to) in [(".p", "a.q"), ("a.", "a.q"), ("a.p", ".q"), ("a.p", "a.")] {
+        let res = PipelineConfig::from_toml_str(&format!(
+            "{HEADER}\n[[wire]]\nfrom = \"{from}\"\nto = \"{to}\"\n"
+        ));
+        assert!(res.is_err(), "endpoint {from:?} -> {to:?} must fail: {res:?}");
+    }
+    let res = PipelineConfig::from_toml_str(&format!(
+        "{HEADER}\n[[output]]\nname = \"o\"\nfrom = \"a.\"\n"
+    ));
+    assert!(res.is_err(), "output endpoint with empty port must fail: {res:?}");
+}
