@@ -3,7 +3,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use crate::pipeline::{Pipeline, PipelineError, StepDef};
-use crate::types::{Action, Event, LogRecord, Mode, Outcome, RunRequest, StepState, StepStatus};
+use crate::types::{Action, Event, Mode, Outcome, RunRequest, StepState, StepStatus};
 
 /// Where one step of one request is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,7 +33,8 @@ struct Request {
 }
 
 impl Request {
-    /// All predecessors settled. Unknown step names count as settled.
+    /// All predecessors settled. (The pipeline is validated, so every
+    /// dependency has a phase; a missing one would count as settled.)
     fn deps_settled(&self, step: &StepDef) -> bool {
         step.deps
             .iter()
@@ -157,18 +158,14 @@ impl Scheduler {
             // Lead's interim rule (spec gap): the whole request fails at once;
             // downstream steps are neither commanded nor logged.
             StepState::Failed => {
-                self.requests.remove(&st.request_id);
-                out.push(Action::Log(LogRecord {
-                    request_id: st.request_id.clone(),
-                    step: st.step,
-                    state: StepState::Failed,
-                    duration_ms: elapsed,
-                    detail: st.detail,
-                }));
-                out.push(Action::Finished {
-                    request_id: st.request_id,
-                    outcome: Outcome::Failed,
-                });
+                out.push(Action::log_detail(
+                    &st.request_id,
+                    &st.step,
+                    StepState::Failed,
+                    elapsed,
+                    st.detail,
+                ));
+                self.finish(st.request_id, Outcome::Failed, out);
             }
             StepState::Started | StepState::Skipped | StepState::Timeout => {}
         }
@@ -191,12 +188,14 @@ impl Scheduler {
             }
         }
         if req.is_complete() {
-            self.requests.remove(id);
-            out.push(Action::Finished {
-                request_id: id.to_string(),
-                outcome: Outcome::Completed,
-            });
+            self.finish(id.to_string(), Outcome::Completed, out);
         }
+    }
+
+    /// Drop the request (later statuses for it are ignored) and announce how it ended.
+    fn finish(&mut self, request_id: String, outcome: Outcome, out: &mut Vec<Action>) {
+        self.requests.remove(&request_id);
+        out.push(Action::Finished { request_id, outcome });
     }
 
     /// End every request whose deadline has passed (in request_id order):
@@ -210,19 +209,17 @@ impl Scheduler {
             .collect();
         expired.sort();
         for id in expired {
-            let req = self.requests.remove(&id).expect("listed as expired");
+            let req = &self.requests[&id];
             for s in &self.pipeline.steps {
                 let duration = match req.phases[&s.name] {
                     Phase::Running { since, .. } => now.saturating_sub(since),
+                    // never commanded
                     Phase::Waiting => 0,
                     Phase::Done | Phase::Skipped => continue,
                 };
                 out.push(Action::log(&id, &s.name, StepState::Timeout, duration));
             }
-            out.push(Action::Finished {
-                request_id: id,
-                outcome: Outcome::TimedOut,
-            });
+            self.finish(id, Outcome::TimedOut, out);
         }
     }
 }

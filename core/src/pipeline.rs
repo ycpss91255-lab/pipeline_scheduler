@@ -117,19 +117,17 @@ impl Pipeline {
             seen
         };
         let reaches: BTreeMap<&str, BTreeSet<&str>> = graph.keys().map(|&n| (n, reach(n))).collect();
+        // n is on a cycle iff it reaches itself; its cycle group is every step
+        // it reaches that also reaches it back.
         let mut grouped = BTreeSet::new();
         let mut cycles = Vec::new();
         for (&n, r) in &reaches {
             if !r.contains(n) || grouped.contains(n) {
                 continue;
             }
-            let group: Vec<String> = r
-                .iter()
-                .filter(|&&m| reaches[m].contains(n))
-                .map(|m| m.to_string())
-                .collect();
-            grouped.extend(r.iter().copied().filter(|&m| reaches[m].contains(n)));
-            cycles.push(group);
+            let group: Vec<&str> = r.iter().copied().filter(|&m| reaches[m].contains(n)).collect();
+            grouped.extend(group.iter().copied());
+            cycles.push(group.into_iter().map(String::from).collect());
         }
         cycles
     }

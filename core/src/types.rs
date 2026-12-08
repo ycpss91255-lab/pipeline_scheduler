@@ -17,7 +17,7 @@ pub enum StepState {
 }
 
 /// How a request ended.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
     Completed,
     TimedOut,
@@ -73,13 +73,24 @@ pub enum Action {
 }
 
 impl Action {
+    /// A log record without detail.
     pub(crate) fn log(request_id: &str, step: &str, state: StepState, duration_ms: u64) -> Self {
+        Self::log_detail(request_id, step, state, duration_ms, String::new())
+    }
+
+    pub(crate) fn log_detail(
+        request_id: &str,
+        step: &str,
+        state: StepState,
+        duration_ms: u64,
+        detail: String,
+    ) -> Self {
         Action::Log(LogRecord {
             request_id: request_id.to_string(),
             step: step.to_string(),
             state,
             duration_ms,
-            detail: String::new(),
+            detail,
         })
     }
 }
