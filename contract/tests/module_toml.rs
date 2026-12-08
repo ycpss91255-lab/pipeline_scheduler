@@ -1,6 +1,6 @@
 //! module.toml parsing (issue #2, 第一刀 3).
 
-use pipeline_scheduler_contract::{ModuleSpec, Port};
+use pipeline_scheduler_contract::{ModuleSpec, ParseError, Port};
 
 #[test]
 fn parses_name_inputs_and_outputs() {
@@ -192,5 +192,104 @@ fn empty_port_type_is_rejected() {
                 "error {e} should name the key"
             ),
         }
+    }
+}
+
+// ---- #2 decisions (2026-12-08): [request_params], G8, G16 ---------------------
+
+#[test]
+fn request_params_keys_are_parsed() {
+    // A module lists the Run.params keys it reads under [request_params].
+    let spec = ModuleSpec::from_toml_str(
+        r#"
+        [module]
+        name = "storage"
+
+        [request_params]
+        keys = ["storage_level", "tag"]
+
+        [[inputs]]
+        port = "result"
+        type = "demo_msgs/msg/Result"
+        "#,
+    )
+    .expect("valid module.toml");
+    assert_eq!(spec.request_params, vec!["storage_level".to_string(), "tag".to_string()]);
+}
+
+#[test]
+fn request_params_table_is_optional() {
+    let spec = ModuleSpec::from_toml_str("[module]\nname = \"m\"\n").expect("valid module.toml");
+    assert!(spec.request_params.is_empty());
+}
+
+#[test]
+fn empty_request_param_key_is_rejected() {
+    let res = ModuleSpec::from_toml_str("[module]\nname = \"m\"\n[request_params]\nkeys = [\"\"]\n");
+    assert!(res.is_err(), "empty request param key must fail: {res:?}");
+}
+
+#[test]
+fn unknown_key_in_request_params_is_rejected() {
+    assert_parse_error_mentions(
+        "[module]\nname = \"m\"\n[request_params]\nkeys = [\"a\"]\ndefault = \"x\"\n",
+        "default",
+    );
+}
+
+#[test]
+fn input_and_output_with_same_port_name_is_parse_error() {
+    // G8: port names are unique across a module's inputs and outputs.
+    let text = "[module]\nname = \"m\"\n\
+                [[inputs]]\nport = \"image\"\ntype = \"demo_msgs/msg/Frame\"\n\
+                [[outputs]]\nport = \"image\"\ntype = \"demo_msgs/msg/Frame\"\n";
+    match ModuleSpec::from_toml_str(text) {
+        Ok(spec) => panic!("shared port name must fail, got {spec:?}"),
+        Err(e) => {
+            assert!(
+                matches!(&e, ParseError::SharedPortName(port) if port == "image"),
+                "expected SharedPortName(\"image\"), got {e:?}"
+            );
+            assert!(e.to_string().contains("image"), "error {e} should name the port");
+        }
+    }
+}
+
+#[test]
+fn port_type_must_be_pkg_msg_type() {
+    // G16: only `<pkg>/msg/<Type>`, checked at parse time; the error names the string.
+    let bad = [
+        "pkg/Type",
+        "pkg/srv/X",
+        "pkg/action/X",
+        "/msg/Type",
+        "pkg/msg/",
+        "pkg//Type",
+        "pkg/msg/Type/extra",
+        "Type",
+    ];
+    for side in ["inputs", "outputs"] {
+        for ty in bad {
+            let text = format!("[module]\nname = \"m\"\n[[{side}]]\nport = \"a\"\ntype = \"{ty}\"\n");
+            match ModuleSpec::from_toml_str(&text) {
+                Ok(spec) => panic!("{side} type {ty:?} must fail, got {spec:?}"),
+                Err(e) => {
+                    assert!(
+                        matches!(&e, ParseError::MsgType(t) if t == ty),
+                        "{side} type {ty:?}: expected MsgType, got {e:?}"
+                    );
+                    assert!(e.to_string().contains(ty), "error {e} should contain {ty:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn pkg_msg_type_is_accepted() {
+    for ty in ["demo_msgs/msg/Frame", "sensor_msgs/msg/Image", "a/msg/B"] {
+        let text = format!("[module]\nname = \"m\"\n[[outputs]]\nport = \"a\"\ntype = \"{ty}\"\n");
+        let spec = ModuleSpec::from_toml_str(&text).unwrap_or_else(|e| panic!("{ty:?}: {e}"));
+        assert_eq!(spec.outputs[0].ty, ty);
     }
 }

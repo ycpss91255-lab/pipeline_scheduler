@@ -95,6 +95,29 @@ expect_consts() {
   fi
 }
 
+# expect_no_field <iface> <name>: no top-level field/constant with that name.
+expect_no_field() {
+  local lines
+  lines=$(iface_lines "$1" all)
+  if [[ $lines == "__MISSING__" ]]; then
+    fail "$1: interface not found"; return
+  fi
+  if grep -qE "^[^ ]+ $2(=|$)" <<<"$lines"; then
+    fail "$1: field '$2' must be gone"
+  else
+    pass "$1: no field $2"
+  fi
+}
+
+# expect_not_provisional <file under $PKG>: the source no longer says 暫定 / 待 S3.
+expect_not_provisional() {
+  if grep -qE '暫定|S3' "$PKG/$1"; then
+    fail "$PKG/$1 still marked provisional (暫定/S3)"
+  else
+    pass "$PKG/$1 not marked provisional"
+  fi
+}
+
 # --- msg/StepStatus -------------------------------------------------------
 expect_field msg/StepStatus all request_id string
 expect_field msg/StepStatus all step string
@@ -105,24 +128,29 @@ expect_field msg/StepStatus all duration_ms uint32
 expect_field msg/StepStatus all stamp builtin_interfaces/Time builtin_interfaces/msg/Time
 
 # --- msg/WiringEntry / msg/Wiring ------------------------------------------
-expect_field msg/WiringEntry all module string
+expect_field msg/WiringEntry all step string
+expect_no_field msg/WiringEntry module
 expect_field msg/WiringEntry all port string
 expect_field msg/WiringEntry all topic string
 expect_field msg/Wiring all entries \
   "WiringEntry[]" "$PKG/WiringEntry[]" "$PKG/msg/WiringEntry[]"
 
 # --- msg/StepCommand --------------------------------------------------------
-# 暫定：待 pipeline_scheduler#2 S3 討論定案
 expect_field msg/StepCommand all request_id string
 expect_field msg/StepCommand all step string
 expect_field msg/StepCommand all mode uint8
 expect_consts msg/StepCommand uint8 ONCE CONTINUOUS STOP
+expect_field msg/StepCommand all params \
+  "diagnostic_msgs/KeyValue[]" "diagnostic_msgs/msg/KeyValue[]"
+expect_not_provisional msg/StepCommand.msg
 
 # --- srv/Run ----------------------------------------------------------------
-# 暫定：待 pipeline_scheduler#2 S3 討論定案
 expect_field srv/Run req pipeline string
 expect_field srv/Run req outputs "string[]"
 expect_field srv/Run req deadline_ms uint32
+expect_field srv/Run req params \
+  "diagnostic_msgs/KeyValue[]" "diagnostic_msgs/msg/KeyValue[]"
+expect_not_provisional srv/Run.srv
 expect_field srv/Run res request_id string
 expect_field srv/Run res accepted bool
 expect_field srv/Run res reason string

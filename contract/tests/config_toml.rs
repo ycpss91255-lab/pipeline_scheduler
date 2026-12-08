@@ -4,6 +4,7 @@ use pipeline_scheduler_contract::{Endpoint, Mode, PipelineConfig};
 
 const CONFIG: &str = r#"
 [pipeline]
+timeout_ms = 1000
 name = "demo"
 mode = "on_request"
 
@@ -63,6 +64,7 @@ fn step_mode_default_follows_realtime_pipeline_too() {
     let cfg = PipelineConfig::from_toml_str(
         r#"
         [pipeline]
+        timeout_ms = 1000
         name = "rt"
         mode = "realtime"
 
@@ -99,6 +101,7 @@ fn unknown_pipeline_mode_is_parse_error() {
     let res = PipelineConfig::from_toml_str(
         r#"
         [pipeline]
+        timeout_ms = 1000
         name = "x"
         mode = "sometimes"
         "#,
@@ -111,6 +114,7 @@ fn unknown_step_mode_is_parse_error() {
     let res = PipelineConfig::from_toml_str(
         r#"
         [pipeline]
+        timeout_ms = 1000
         name = "x"
         mode = "realtime"
 
@@ -129,6 +133,7 @@ fn endpoint_without_dot_is_parse_error() {
     let res = PipelineConfig::from_toml_str(
         r#"
         [pipeline]
+        timeout_ms = 1000
         name = "x"
         mode = "realtime"
 
@@ -149,6 +154,7 @@ fn step_without_module_is_parse_error() {
     let res = PipelineConfig::from_toml_str(
         r#"
         [pipeline]
+        timeout_ms = 1000
         name = "x"
         mode = "realtime"
 
@@ -161,7 +167,7 @@ fn step_without_module_is_parse_error() {
 
 // ---- round 4: unknown keys and empty names are rejected ----------------------
 
-const HEADER: &str = "[pipeline]\nname = \"x\"\nmode = \"realtime\"\n\n[[step]]\nname = \"a\"\nmodule = \"m\"\n";
+const HEADER: &str = "[pipeline]\ntimeout_ms = 1000\nname = \"x\"\nmode = \"realtime\"\n\n[[step]]\nname = \"a\"\nmodule = \"m\"\n";
 
 fn assert_parse_error_mentions(text: &str, key: &str) {
     match PipelineConfig::from_toml_str(text) {
@@ -184,7 +190,7 @@ fn misspelled_after_is_rejected() {
 #[test]
 fn unknown_key_in_pipeline_table_is_rejected() {
     assert_parse_error_mentions(
-        "[pipeline]\nname = \"x\"\nmode = \"realtime\"\ndeadline = 5\n",
+        "[pipeline]\ntimeout_ms = 1000\nname = \"x\"\nmode = \"realtime\"\ndeadline = 5\n",
         "deadline",
     );
 }
@@ -208,8 +214,8 @@ fn plural_wires_table_is_rejected() {
 #[test]
 fn unknown_key_in_wire_is_rejected() {
     assert_parse_error_mentions(
-        &format!("{HEADER}\n[[wire]]\nfrom = \"a.p\"\nto = \"a.q\"\ntopic = \"/t\"\n"),
-        "topic",
+        &format!("{HEADER}\n[[wire]]\nfrom = \"a.p\"\nto = \"a.q\"\ntopc = \"/t\"\n"),
+        "topc",
     );
 }
 
@@ -224,7 +230,7 @@ fn unknown_key_in_output_is_rejected() {
 #[test]
 fn empty_step_name_is_rejected() {
     let res = PipelineConfig::from_toml_str(
-        "[pipeline]\nname = \"x\"\nmode = \"realtime\"\n[[step]]\nname = \"\"\nmodule = \"m\"\n",
+        "[pipeline]\ntimeout_ms = 1000\nname = \"x\"\nmode = \"realtime\"\n[[step]]\nname = \"\"\nmodule = \"m\"\n",
     );
     assert!(res.is_err(), "empty step name must fail: {res:?}");
 }
@@ -232,7 +238,7 @@ fn empty_step_name_is_rejected() {
 #[test]
 fn empty_step_module_is_rejected() {
     let res = PipelineConfig::from_toml_str(
-        "[pipeline]\nname = \"x\"\nmode = \"realtime\"\n[[step]]\nname = \"a\"\nmodule = \"\"\n",
+        "[pipeline]\ntimeout_ms = 1000\nname = \"x\"\nmode = \"realtime\"\n[[step]]\nname = \"a\"\nmodule = \"\"\n",
     );
     assert!(res.is_err(), "empty step module must fail: {res:?}");
 }
@@ -262,7 +268,7 @@ fn endpoint_with_empty_step_or_port_is_rejected() {
 #[test]
 fn empty_pipeline_name_is_rejected() {
     // `Run.pipeline` selects by this name, so it must not be empty.
-    match PipelineConfig::from_toml_str("[pipeline]\nname = \"\"\nmode = \"realtime\"\n") {
+    match PipelineConfig::from_toml_str("[pipeline]\ntimeout_ms = 1000\nname = \"\"\nmode = \"realtime\"\n") {
         Ok(cfg) => panic!("empty [pipeline].name must fail, got {cfg:?}"),
         Err(e) => assert!(e.to_string().contains("[pipeline].name"), "error {e} should name the key"),
     }

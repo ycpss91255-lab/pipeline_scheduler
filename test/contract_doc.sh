@@ -43,7 +43,7 @@ check_heading "訊息 package pipeline_scheduler_msgs" 'pipeline_scheduler_msgs'
 check_heading "module.toml" 'module\.toml'
 check_heading "config.toml 接線格式" 'config\.toml'
 check_heading "接線公告在參數分層中的位置" '參數分層'
-check_heading "規格缺口／待確認" '規格缺口|待確認'
+check_heading "已定案紀錄（原規格缺口表）" '已定案'
 
 # --- 2. every type and every field/constant name of the msgs package -------
 ifaces=(msg/StepStatus.msg msg/StepCommand.msg msg/Wiring.msg msg/WiringEntry.msg srv/Run.srv)
@@ -68,17 +68,28 @@ for f in "${ifaces[@]}"; do
   done
 done
 
-# --- 3. Run and StepCommand are marked 暫定 (pending S3) ---------------------
-for t in Run StepCommand; do
-  re=$(word_re "$t")
-  found=0
-  while IFS= read -r h; do
-    # section_text takes the first heading matching; anchor on this exact heading.
-    esc=$(printf '%s' "$h" | sed 's/[][\.*^$+?(){}|/]/\\&/g')
-    if section_text "^${esc}\$" | grep -q '暫定'; then found=1; break; fi
-  done < <(headings | grep -E "$re")
-  if (( found )); then pass "$t section marked 暫定"; else fail "no section about $t is marked 暫定"; fi
+# --- 3. #2 decisions (2026-12-08) are in: every format is decided, so no
+# 暫定 / 草案 marker (of any kind) is left ------------------------------------
+if grep -qE '暫定|草案|待 ?S3' "$DOC"; then
+  fail "$DOC still has 暫定/草案 markers: $(grep -nE '暫定|草案|待 ?S3' "$DOC" | head -5 | tr '\n' ';')"
+else
+  pass "no 暫定 / 草案 markers"
+fi
+
+# Fixed strings the decided contract must document.
+for needle in '[request_params]' '[[input]]' '[modules]' 'timeout_ms' \
+              'scheduler.step' 'scheduler.wiring.enabled'; do
+  if grep -qF -- "$needle" "$DOC"; then pass "documents $needle"; else fail "$DOC does not mention $needle"; fi
 done
+# Run.params / StepCommand.params as a word.
+if grep -qE "$(word_re params)" "$DOC"; then pass "documents params"; else fail "$DOC does not mention params"; fi
+
+# The decided section must not still be a list of open questions.
+if section_text '已定案' | grep -qE '待確認|待定|TBD'; then
+  fail "已定案 section still has open items (待確認/待定/TBD)"
+else
+  pass "已定案 section has no open items"
+fi
 
 if (( fails > 0 )); then
   echo "contract_doc: $fails check(s) failed"
