@@ -1,4 +1,4 @@
-# seg_a: layer 4 enabled.
+# seg_a: layer 4 enabled. Ports in / out (input and output names differ, G8).
 /e2e/step_node:
   ros__parameters:
     scheduler:
@@ -8,9 +8,9 @@
         enabled: true
     topics:
       input:
-        data: /e2e/seg_a/in
+        in: /e2e/seg_a/in
       output:
-        data: /e2e/seg_a/out
+        out: /e2e/seg_a/out
     processing:
       prefix: "processed: "
 # seg_b: layer 4 disabled (started with -r __node:=step_node_off).
@@ -23,8 +23,16 @@
         enabled: false
     topics:
       input:
-        data: /e2e/seg_b/in
+        in: /e2e/seg_b/in
       output:
-        data: /e2e/seg_b/out
+        out: /e2e/seg_b/out
     processing:
       prefix: "processed: "
+# seg_c: package without a command handler (idle_step_node).
+/e2e/idle_step_node:
+  ros__parameters:
+    scheduler:
+      step: seg_c
+      node: /e2e/pipeline_scheduler
+      wiring:
+        enabled: true

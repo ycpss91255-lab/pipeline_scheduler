@@ -18,7 +18,7 @@ pass() { echo "ok:   $*"; }
 
 if ! cargo build --manifest-path "$FIX/Cargo.toml" --target-dir "$WS/target" \
      >"$OUT/build.log" 2>&1; then
-  fail "e2e fixture nodes (step_node, plain_node) do not build"
+  fail "e2e fixture nodes (step_node, idle_step_node, plain_node) do not build"
   grep -E '^(error|warning: unused)' -A6 "$OUT/build.log" | head -60
   echo "ros_e2e: $fails check(s) failed"
   exit 1
@@ -35,7 +35,7 @@ write_params() {  # $1 = key to leave out (step|node|enabled)
     [[ $1 == step ]] || echo "      step: seg_a"
     [[ $1 == node ]] || echo "      node: /e2e/pipeline_scheduler"
     [[ $1 == enabled ]] || { echo "      wiring:"; echo "        enabled: true"; }
-    echo "    topics: {input: {data: /e2e/m/in}, output: {data: /e2e/m/out}}"
+    echo "    topics: {input: {in: /e2e/m/in}, output: {out: /e2e/m/out}}"
     echo "    processing: {prefix: 'p: '}"
   } >"$OUT/missing_$1.yaml"
 }
@@ -75,6 +75,8 @@ start step_node "$BIN/step_node" --ros-args -r __ns:=/e2e \
   --params-file "$FIX/config/step_node.param.yaml"
 start step_node_off "$BIN/step_node" --ros-args -r __ns:=/e2e -r __node:=step_node_off \
   --params-file "$FIX/config/step_node.param.yaml"
+start idle_step_node "$BIN/idle_step_node" --ros-args -r __ns:=/e2e \
+  --params-file "$FIX/config/step_node.param.yaml"
 start plain_node "$BIN/plain_node" --ros-args -r __ns:=/e2e \
   --params-file "$FIX/config/plain_node.param.yaml"
 
@@ -82,7 +84,7 @@ if timeout --kill-after=5s 120s python3 test/fixtures/fake_scheduler.py; then
   pass "fake scheduler checks"
 else
   fail "fake scheduler checks (see FAIL lines above)"
-  for n in step_node step_node_off plain_node; do
+  for n in step_node step_node_off idle_step_node plain_node; do
     echo "--- $n log (tail)"; tail -15 "$OUT/$n.log"
   done
 fi

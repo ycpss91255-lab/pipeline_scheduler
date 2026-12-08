@@ -21,3 +21,7 @@ path = "src/bin/plain_node.rs"
 [[bin]]
 name = "step_node"
 path = "src/bin/step_node.rs"
+
+[[bin]]
+name = "idle_step_node"
+path = "src/bin/idle_step_node.rs"

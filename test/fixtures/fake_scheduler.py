@@ -4,8 +4,9 @@
 Node /e2e/pipeline_scheduler with the endpoints of doc/contract.md 1.5
 (~/step_command, ~/step_status, ~/wiring). Drives the fixture nodes of
 test/fixtures/e2e_nodes (started by test/ros_e2e.sh):
-  /e2e/step_node      step seg_a, layer 4 enabled,  data /e2e/seg_a/in -> /e2e/seg_a/out
-  /e2e/step_node_off  step seg_b, layer 4 disabled, data /e2e/seg_b/in -> /e2e/seg_b/out
+  /e2e/step_node      step seg_a, layer 4 enabled,  port in /e2e/seg_a/in -> port out /e2e/seg_a/out
+  /e2e/step_node_off  step seg_b, layer 4 disabled, port in /e2e/seg_b/in -> port out /e2e/seg_b/out
+  /e2e/idle_step_node step seg_c, no command handler, no ports
   /e2e/plain_node     no integration package,       data /e2e/plain/in -> /e2e/plain/out
 Prints one "ok: <check>" / "FAIL: <check>: <why>" line per check; exit 1
 if any check failed.
@@ -129,9 +130,10 @@ def main():
     f = Fake()
 
     # Both step nodes subscribe step_command / wiring and publish step_status.
-    if not f.wait(lambda: sorted(f.subs(f'{SCHED}/step_command')) == ['step_node', 'step_node_off']
-                  and sorted(f.subs(f'{SCHED}/wiring')) == ['step_node', 'step_node_off']
-                  and f.count_publishers(f'{SCHED}/step_status') >= 2, 30):
+    nodes = ['idle_step_node', 'step_node', 'step_node_off']
+    if not f.wait(lambda: sorted(f.subs(f'{SCHED}/step_command')) == nodes
+                  and sorted(f.subs(f'{SCHED}/wiring')) == nodes
+                  and f.count_publishers(f'{SCHED}/step_status') >= 3, 30):
         fail('step nodes subscribe <scheduler.node>/step_command and /wiring, publish /step_status',
              f'step_command subs={f.subs(SCHED + "/step_command")} wiring subs={f.subs(SCHED + "/wiring")} '
              f'step_status pubs={f.count_publishers(SCHED + "/step_status")}')
@@ -149,7 +151,7 @@ def main():
     got = f.status_of('r-fail')
     states = [STATE.get(s.state) for s in got]
     if states == ['STARTED', 'FAILED'] and got[1].step == 'seg_a' \
-            and got[1].detail == "input 'data' has no message":
+            and got[1].detail == "input 'in' has no message":
         ok(name)
     else:
         fail(name, fmt(got))
@@ -201,11 +203,79 @@ def main():
     else:
         fail(name, fmt(got))
 
+    # No command handler: STARTED, then FAILED "dropped without result".
+    name = 'ONCE to a node without on_command -> STARTED, FAILED "dropped without result"'
+    f.command('r-idle', 'seg_c', StepCommand.ONCE)
+    f.wait(lambda: len(f.status_of('r-idle')) >= 2, 10)
+    got = f.status_of('r-idle')
+    if [STATE.get(s.state) for s in got] == ['STARTED', 'FAILED'] \
+            and got[1].step == 'seg_c' and got[1].detail == 'dropped without result':
+        ok(name)
+    else:
+        fail(name, fmt(got))
+
+    # CONTINUOUS: every input is processed until STOP.
+    name = 'CONTINUOUS -> STARTED, every input processed, no end status yet'
+    f.outputs['seg_a'].clear()
+    f.command('r-c1', 'seg_a', StepCommand.CONTINUOUS, [('storage_level', '1')])
+    f.wait(lambda: len(f.status_of('r-c1')) >= 1, 10)
+    f.spin_for(0.5)
+    for d in ('c1', 'c2', 'c3'):
+        f.send('seg_a', d)
+        f.spin_for(0.3)
+    f.wait(lambda: len(f.outputs['seg_a']) >= 3, 5)
+    got = f.status_of('r-c1')
+    if [STATE.get(s.state) for s in got] == ['STARTED'] \
+            and f.outputs['seg_a'] == ['processed: c1', 'processed: c2', 'processed: c3']:
+        ok(name)
+    else:
+        fail(name, f'{fmt(got)} outputs={f.outputs["seg_a"]}')
+
+    name = 'ONCE during CONTINUOUS -> FAILED "step is running continuously", continuous goes on'
+    f.command('r-c-once', 'seg_a', StepCommand.ONCE)
+    f.wait(lambda: len(f.status_of('r-c-once')) >= 1, 10)
+    got = f.status_of('r-c-once')
+    if [STATE.get(s.state) for s in got] == ['FAILED'] \
+            and got[0].detail == 'step is running continuously' \
+            and len(f.status_of('r-c1')) == 1:
+        ok(name)
+    else:
+        fail(name, f'{fmt(got)} r-c1={fmt(f.status_of("r-c1"))}')
+
+    name = 'new CONTINUOUS replaces it -> old DONE, new STARTED, inputs still processed'
+    f.outputs['seg_a'].clear()
+    f.command('r-c2', 'seg_a', StepCommand.CONTINUOUS)
+    f.wait(lambda: len(f.status_of('r-c1')) >= 2 and len(f.status_of('r-c2')) >= 1, 10)
+    f.spin_for(0.5)
+    f.send('seg_a', 'c4')
+    f.wait(lambda: 'processed: c4' in f.outputs['seg_a'], 5)
+    old, new = f.status_of('r-c1'), f.status_of('r-c2')
+    if [STATE.get(s.state) for s in old] == ['STARTED', 'DONE'] \
+            and [STATE.get(s.state) for s in new] == ['STARTED'] \
+            and f.outputs['seg_a'] == ['processed: c4']:
+        ok(name)
+    else:
+        fail(name, f'old={fmt(old)} new={fmt(new)} outputs={f.outputs["seg_a"]}')
+
+    name = 'STOP -> DONE for the continuous request, inputs no longer processed'
+    f.command('r-c2', 'seg_a', StepCommand.STOP)
+    f.wait(lambda: len(f.status_of('r-c2')) >= 2, 10)
+    f.spin_for(0.5)
+    f.outputs['seg_a'].clear()
+    f.send('seg_a', 'c5')
+    f.spin_for(1.5)
+    got = f.status_of('r-c2')
+    if [STATE.get(s.state) for s in got] == ['STARTED', 'DONE'] \
+            and got[1].duration_ms > 0 and f.outputs['seg_a'] == []:
+        ok(name)
+    else:
+        fail(name, f'{fmt(got)} outputs={f.outputs["seg_a"]}')
+
     # Wiring: seg_a's input moves to /e2e/rewired/in; seg_b (disabled) and
     # the plain node are named too but must not move.
     table = Wiring(entries=[
-        WiringEntry(step='seg_a', port='data', topic='/e2e/rewired/in'),
-        WiringEntry(step='seg_b', port='data', topic='/e2e/rewired/in'),
+        WiringEntry(step='seg_a', port='in', topic='/e2e/rewired/in'),
+        WiringEntry(step='seg_b', port='in', topic='/e2e/rewired/in'),
         WiringEntry(step='plain', port='data', topic='/e2e/rewired/in'),
         WiringEntry(step='plain_node', port='data', topic='/e2e/rewired/in'),
     ])
