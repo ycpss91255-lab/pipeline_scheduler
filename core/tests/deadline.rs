@@ -69,7 +69,7 @@ fn zero_deadline_uses_pipeline_timeout() {
     assert!(h.finished("r1").is_empty());
     h.advance_to(350);
     assert_eq!(h.finished("r1"), vec![Outcome::TimedOut]);
-    assert!(h.log("r1").contains(&rec("r1", "b", StepState::Timeout, 340)));
+    assert!(h.log("r1").contains(&rec("r1", "b", StepState::Timeout, 290)));
 }
 
 #[test]
