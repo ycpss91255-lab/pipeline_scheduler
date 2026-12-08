@@ -2,12 +2,12 @@
 mod common;
 
 use common::*;
-use pipeline_scheduler_core::{Action, Outcome, StepState};
+use pipeline_scheduler_core::{Action, Mode, StepState};
 
 #[test]
 fn accepted_then_skipped_logs_then_commands() {
     let mut s = scheduler(fork_pipeline());
-    let out = s.handle(run("r1", &["3d"], None), 0); // seg_b, cmp skipped
+    let out = s.handle(run(&["3d"], 0), 0); // seg_b, cmp skipped
     assert_eq!(out[0], Action::Accepted { request_id: "r1".into() }, "{out:?}");
 
     let skipped: Vec<usize> = out
@@ -29,30 +29,16 @@ fn accepted_then_skipped_logs_then_commands() {
 }
 
 #[test]
-fn zero_deadline_times_out_without_any_command() {
+fn zero_deadline_is_not_an_immediate_timeout() {
+    // deadline_ms = 0 now means "pipeline default", not "already expired"
     let mut s = scheduler(chain_pipeline());
-    let out = s.handle(run("r1", &[], Some(0)), 500);
+    let out = s.handle(run(&[], 0), 500);
     assert_eq!(
         out,
         vec![
             Action::Accepted { request_id: "r1".into() },
-            Action::Log(rec("r1", "a", StepState::Timeout, 0)),
-            Action::Log(rec("r1", "b", StepState::Timeout, 0)),
-            Action::Finished { request_id: "r1".into(), outcome: Outcome::TimedOut },
+            Action::Command { request_id: "r1".into(), step: "a".into(), mode: Mode::Once, params: vec![] },
         ]
     );
-    // the request is gone: nothing more happens
-    assert!(s.handle(status("r1", "a", StepState::Started), 500).is_empty());
-    assert!(s.handle(pipeline_scheduler_core::Event::Tick, 10_000).is_empty());
-}
-
-#[test]
-fn zero_deadline_does_not_disturb_other_requests() {
-    let mut h = Harness::new(chain_pipeline()).script("a", Some(10)).script("b", Some(10));
-    h.send(run("r1", &[], None));
-    h.send(run("r2", &[], Some(0)));
-    h.advance_to(1000);
-    assert!(h.commands("r2").is_empty());
-    assert_eq!(h.finished("r2"), vec![Outcome::TimedOut]);
-    assert_eq!(h.finished("r1"), vec![Outcome::Completed]);
+    assert!(finished_in(&s.handle(status("r1", "a", StepState::Done), 600), "r1").is_empty());
 }

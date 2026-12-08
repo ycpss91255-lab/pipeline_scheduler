@@ -3,6 +3,9 @@
 //! A fake module answers every `Command` with STARTED at the same instant,
 //! then DONE after a scripted delay (or never, to exercise the deadline).
 //! The harness feeds those statuses back into the scheduler in time order.
+//!
+//! Request ids are created by the scheduler: `r1`, `r2`, ... in the order
+//! requests are accepted, so tests can name them in advance.
 #![allow(dead_code)]
 
 use std::collections::HashMap;
@@ -12,12 +15,28 @@ use pipeline_scheduler_core::{
     StepStatus,
 };
 
-pub fn run(request_id: &str, outputs: &[&str], deadline_ms: Option<u64>) -> Event {
+/// Pipeline name used by the single-pipeline helpers.
+pub const P: &str = "p";
+/// `[pipeline] timeout_ms` of the common pipelines: long enough that only
+/// tests asking for a shorter deadline ever time out.
+pub const DEFAULT_TIMEOUT: u64 = 100_000;
+
+/// A request on pipeline [`P`] without params; `deadline_ms = 0` = pipeline default.
+pub fn run(outputs: &[&str], deadline_ms: u64) -> Event {
+    run_on(P, outputs, deadline_ms, &[])
+}
+
+pub fn run_on(pipeline: &str, outputs: &[&str], deadline_ms: u64, params: &[(&str, &str)]) -> Event {
     Event::Run(RunRequest {
-        request_id: request_id.to_string(),
+        pipeline: pipeline.to_string(),
         outputs: outputs.iter().map(|s| s.to_string()).collect(),
         deadline_ms,
+        params: kv(params),
     })
+}
+
+pub fn kv(params: &[(&str, &str)]) -> Vec<(String, String)> {
+    params.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
 }
 
 pub fn status(request_id: &str, step: &str, state: StepState) -> Event {
@@ -38,19 +57,19 @@ pub fn failed(request_id: &str, step: &str, detail: &str) -> Event {
     })
 }
 
-/// Scheduler for a pipeline the test knows is valid.
+/// Scheduler for one pipeline the test knows is valid.
 pub fn scheduler(pipeline: Pipeline) -> Scheduler {
-    Scheduler::new(pipeline).expect("valid pipeline")
+    Scheduler::new(vec![pipeline]).expect("valid pipeline")
 }
 
 /// a -> b
 pub fn chain_pipeline() -> Pipeline {
-    Pipeline::new().step("a", &[]).step("b", &["a"])
+    Pipeline::new(P, DEFAULT_TIMEOUT).step("a", &[]).step("b", &["a"])
 }
 
 /// src -> {seg_a, seg_b} -> cmp ; seg_a -> depth ; outputs 2d<-cmp, 3d<-depth
 pub fn fork_pipeline() -> Pipeline {
-    Pipeline::new()
+    Pipeline::new(P, DEFAULT_TIMEOUT)
         .step("src", &[])
         .step("seg_a", &["src"])
         .step("seg_b", &["src"])
@@ -76,8 +95,12 @@ pub struct Harness {
 
 impl Harness {
     pub fn new(pipeline: Pipeline) -> Self {
+        Self::with(scheduler(pipeline))
+    }
+
+    pub fn with(sched: Scheduler) -> Self {
         Harness {
-            sched: scheduler(pipeline),
+            sched,
             now: 0,
             scripts: HashMap::new(),
             req_scripts: HashMap::new(),
@@ -139,7 +162,7 @@ impl Harness {
     fn deliver(&mut self, event: Event) {
         let out = self.sched.handle(event, self.now);
         for a in out {
-            if let Action::Command { request_id, step, mode } = &a {
+            if let Action::Command { request_id, step, mode, .. } = &a {
                 assert_eq!(*mode, Mode::Once);
                 self.schedule(self.now, status(request_id, step, StepState::Started));
                 let delay = self
@@ -212,4 +235,54 @@ pub fn rec(request_id: &str, step: &str, state: StepState, duration_ms: u64) -> 
         duration_ms,
         detail: String::new(),
     }
+}
+
+/// Request id of the single `Accepted` in `out`.
+pub fn accepted_id(out: &[Action]) -> String {
+    let ids: Vec<_> = out
+        .iter()
+        .filter_map(|a| match a {
+            Action::Accepted { request_id } => Some(request_id.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ids.len(), 1, "exactly one Accepted: {out:?}");
+    ids[0].clone()
+}
+
+/// Reasons of every `Rejected` in `out`.
+pub fn rejections(out: &[Action]) -> Vec<String> {
+    out.iter()
+        .filter_map(|a| match a {
+            Action::Rejected { reason } => Some(reason.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+pub fn logs_in(out: &[Action]) -> Vec<LogRecord> {
+    out.iter()
+        .filter_map(|a| match a {
+            Action::Log(r) => Some(r.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+pub fn finished_in(out: &[Action], request_id: &str) -> Vec<Outcome> {
+    out.iter()
+        .filter_map(|a| match a {
+            Action::Finished { request_id: r, outcome } if r == request_id => Some(*outcome),
+            _ => None,
+        })
+        .collect()
+}
+
+pub fn rec_detail(request_id: &str, step: &str, state: StepState, duration_ms: u64, detail: &str) -> LogRecord {
+    LogRecord { detail: detail.to_string(), ..rec(request_id, step, state, duration_ms) }
+}
+
+/// SKIPPED record written because `upstream` failed (decision (a)).
+pub fn skipped_after(request_id: &str, step: &str, upstream: &str) -> LogRecord {
+    rec_detail(request_id, step, StepState::Skipped, 0, &format!("upstream {upstream} failed"))
 }

@@ -31,7 +31,7 @@ fn finished(out: &[Action], request_id: &str) -> Vec<Outcome> {
 #[test]
 fn done_arriving_after_deadline_without_tick_times_out() {
     let mut s = scheduler(chain_pipeline());
-    s.handle(run("r1", &[], Some(1000)), 0);
+    s.handle(run(&[], 1000), 0);
     s.handle(status("r1", "a", StepState::Started), 0);
 
     // no Tick between 0 and 1200: the late DONE itself must trigger the deadline
@@ -48,7 +48,7 @@ fn done_arriving_after_deadline_without_tick_times_out() {
 #[test]
 fn done_exactly_at_deadline_times_out() {
     let mut s = scheduler(chain_pipeline());
-    s.handle(run("r1", &[], Some(1000)), 0);
+    s.handle(run(&[], 1000), 0);
     s.handle(status("r1", "a", StepState::Started), 0);
 
     let out = s.handle(status("r1", "a", StepState::Done), 1000);
@@ -60,7 +60,7 @@ fn done_exactly_at_deadline_times_out() {
 #[test]
 fn last_done_after_deadline_does_not_complete_request() {
     let mut s = scheduler(chain_pipeline());
-    s.handle(run("r1", &[], Some(1000)), 0);
+    s.handle(run(&[], 1000), 0);
     s.handle(status("r1", "a", StepState::Started), 0);
     s.handle(status("r1", "a", StepState::Done), 10);
     s.handle(status("r1", "b", StepState::Started), 10);
@@ -73,7 +73,7 @@ fn last_done_after_deadline_does_not_complete_request() {
 #[test]
 fn done_just_before_deadline_still_counts() {
     let mut s = scheduler(chain_pipeline());
-    s.handle(run("r1", &[], Some(1000)), 0);
+    s.handle(run(&[], 1000), 0);
     s.handle(status("r1", "a", StepState::Started), 0);
     let out = s.handle(status("r1", "a", StepState::Done), 999);
     assert!(logs(&out).contains(&rec("r1", "a", StepState::Done, 999)));
@@ -84,7 +84,7 @@ fn done_just_before_deadline_still_counts() {
 #[test]
 fn clock_going_backwards_does_not_panic_and_counts_zero() {
     let mut s = scheduler(chain_pipeline());
-    s.handle(run("r1", &[], None), 100);
+    s.handle(run(&[], 0), 100);
     s.handle(status("r1", "a", StepState::Started), 100);
     let out = s.handle(status("r1", "a", StepState::Done), 50);
     assert!(logs(&out).contains(&rec("r1", "a", StepState::Done, 0)), "{out:?}");
@@ -93,7 +93,7 @@ fn clock_going_backwards_does_not_panic_and_counts_zero() {
 #[test]
 fn clock_going_backwards_before_deadline_does_not_panic() {
     let mut s = scheduler(chain_pipeline());
-    s.handle(run("r1", &[], Some(1000)), 500);
+    s.handle(run(&[], 1000), 500);
     s.handle(status("r1", "a", StepState::Started), 500);
     let out = s.handle(pipeline_scheduler_core::Event::Tick, 0);
     assert!(finished(&out, "r1").is_empty(), "{out:?}");
@@ -103,14 +103,18 @@ fn clock_going_backwards_before_deadline_does_not_panic() {
 }
 
 #[test]
-fn timeout_durations_running_vs_never_commanded() {
+fn timeout_running_vs_never_commanded() {
     let mut s = scheduler(chain_pipeline());
-    s.handle(run("r1", &[], Some(1000)), 0);
+    s.handle(run(&[], 1000), 0);
     // a is commanded at 0 but only reports STARTED at 100
     s.handle(status("r1", "a", StepState::Started), 100);
     let out = s.handle(pipeline_scheduler_core::Event::Tick, 1000);
     let l = logs(&out);
     assert!(l.contains(&rec("r1", "a", StepState::Timeout, 900)), "running: now - STARTED: {l:?}");
-    assert!(l.contains(&rec("r1", "b", StepState::Timeout, 0)), "never commanded: 0: {l:?}");
+    assert!(
+        l.iter().any(|r| r.step == "b" && r.state == StepState::Skipped && r.duration_ms == 0),
+        "never commanded: SKIPPED, 0 (decision (b)): {l:?}"
+    );
+    assert!(l.iter().all(|r| !(r.step == "b" && r.state == StepState::Timeout)), "{l:?}");
     assert_eq!(finished(&out, "r1"), vec![Outcome::TimedOut]);
 }

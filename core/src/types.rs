@@ -21,8 +21,8 @@ pub enum StepState {
 pub enum Outcome {
     Completed,
     TimedOut,
-    /// A module reported FAILED or TIMEOUT for a step; downstream steps are
-    /// not commanded (interim rule).
+    /// A module reported FAILED or TIMEOUT for a step; steps not yet
+    /// commanded are logged SKIPPED and never commanded (decision (a)).
     Failed,
 }
 
@@ -33,17 +33,23 @@ pub struct LogRecord {
     pub step: String,
     pub state: StepState,
     pub duration_ms: u64,
-    /// The module's reason, for module-reported FAILED / TIMEOUT; otherwise empty.
+    /// The module's reason for a module-reported FAILED / TIMEOUT, or why the
+    /// scheduler skipped a step after a failure or timeout; otherwise empty.
     pub detail: String,
 }
 
+/// A request to run one pipeline once. Its id is created by the scheduler
+/// and returned in [`Action::Accepted`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunRequest {
-    pub request_id: String,
+    /// Name of the pipeline to run (d).
+    pub pipeline: String,
     /// Requested outputs; empty = run every step (D29).
     pub outputs: Vec<String>,
-    /// Total deadline counted from request arrival; None = no deadline (D30).
-    pub deadline_ms: Option<u64>,
+    /// Total deadline counted from request arrival (D30); 0 = the pipeline's `timeout_ms` (G5).
+    pub deadline_ms: u64,
+    /// Request params (key, value), forwarded unchanged in every [`Action::Command`].
+    pub params: Vec<(String, String)>,
 }
 
 /// A module reporting the state of one step of one request.
@@ -67,8 +73,9 @@ pub enum Event {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     Accepted { request_id: String },
-    Rejected { request_id: String, reason: String },
-    Command { request_id: String, step: String, mode: Mode },
+    /// The request was refused; it never got an id.
+    Rejected { reason: String },
+    Command { request_id: String, step: String, mode: Mode, params: Vec<(String, String)> },
     Log(LogRecord),
     Finished { request_id: String, outcome: Outcome },
 }

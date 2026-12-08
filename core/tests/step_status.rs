@@ -7,7 +7,7 @@ use pipeline_scheduler_core::{Action, LogRecord, Outcome, StepState};
 #[test]
 fn duplicate_started_is_ignored() {
     let mut s = scheduler(chain_pipeline());
-    s.handle(run("r1", &[], None), 0);
+    s.handle(run(&[], 0), 0);
     s.handle(status("r1", "a", StepState::Started), 0);
     let out = s.handle(status("r1", "a", StepState::Started), 20);
     assert!(out.is_empty(), "second STARTED must not log: {out:?}");
@@ -19,9 +19,9 @@ fn duplicate_started_is_ignored() {
 }
 
 #[test]
-fn failed_step_logs_detail_and_finishes_request() {
+fn failed_step_logs_detail_skips_downstream_and_finishes_request() {
     let mut s = scheduler(chain_pipeline());
-    s.handle(run("r1", &[], None), 0);
+    s.handle(run(&[], 0), 0);
     s.handle(status("r1", "a", StepState::Started), 10);
     let out = s.handle(failed("r1", "a", "camera unplugged"), 50);
 
@@ -35,6 +35,7 @@ fn failed_step_logs_detail_and_finishes_request() {
                 duration_ms: 40,
                 detail: "camera unplugged".into(),
             }),
+            Action::Log(skipped_after("r1", "b", "a")),
             Action::Finished {
                 request_id: "r1".into(),
                 outcome: Outcome::Failed,
@@ -46,7 +47,7 @@ fn failed_step_logs_detail_and_finishes_request() {
 #[test]
 fn statuses_after_failure_are_ignored() {
     let mut s = scheduler(chain_pipeline());
-    s.handle(run("r1", &[], Some(1000)), 0);
+    s.handle(run(&[], 1000), 0);
     s.handle(status("r1", "a", StepState::Started), 0);
     s.handle(failed("r1", "a", "boom"), 10);
 
@@ -66,7 +67,7 @@ fn failure_in_one_branch_stops_downstream() {
         .script("seg_b", Some(50)) // DONE at 60, after the failure
         .script("cmp", Some(5))
         .script("depth", Some(5));
-    h.send(run("r1", &[], None));
+    h.send(run(&[], 0));
     h.advance_to(20);
     let out = h.send(failed("r1", "seg_a", "no mask"));
     assert!(out.contains(&Action::Finished {
@@ -74,6 +75,10 @@ fn failure_in_one_branch_stops_downstream() {
         outcome: Outcome::Failed,
     }));
 
+    assert!(
+        !out.iter().any(|a| matches!(a, Action::Log(r) if r.step == "seg_b")),
+        "running sibling gets no record: {out:?}"
+    );
     let late = h.advance_to(1000); // seg_b's DONE arrives at 60
     assert!(late.is_empty(), "{late:?}");
     for step in ["cmp", "depth"] {
@@ -88,8 +93,8 @@ fn failure_does_not_affect_other_requests() {
         .script_for("r1", "a", None)
         .script_for("r2", "a", Some(10))
         .script_for("r2", "b", Some(10));
-    h.send(run("r1", &[], None));
-    h.send(run("r2", &[], None));
+    h.send(run(&[], 0));
+    h.send(run(&[], 0));
     h.send(failed("r1", "a", "boom"));
     h.advance_to(1000);
     assert_eq!(h.finished("r1"), vec![Outcome::Failed]);

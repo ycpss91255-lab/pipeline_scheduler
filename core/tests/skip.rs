@@ -16,7 +16,7 @@ fn harness() -> Harness {
 #[test]
 fn unneeded_step_is_skipped_and_request_completes() {
     let mut h = harness();
-    h.send(run("r1", &["2d"], None));
+    h.send(run(&["2d"], 0));
     h.advance_to(1000);
 
     assert_eq!(h.command_count("r1", "depth"), 0, "depth is not needed for 2d");
@@ -34,7 +34,7 @@ fn unneeded_step_is_skipped_and_request_completes() {
 #[test]
 fn only_3d_skips_the_2d_branch() {
     let mut h = harness();
-    h.send(run("r1", &["3d"], None));
+    h.send(run(&["3d"], 0));
     h.advance_to(1000);
 
     for step in ["seg_b", "cmp"] {
@@ -53,7 +53,7 @@ fn only_3d_skips_the_2d_branch() {
 #[test]
 fn empty_outputs_runs_everything() {
     let mut h = harness();
-    h.send(run("r1", &[], None));
+    h.send(run(&[], 0));
     h.advance_to(1000);
 
     for step in ["src", "seg_a", "seg_b", "cmp", "depth"] {
@@ -66,24 +66,16 @@ fn empty_outputs_runs_everything() {
 #[test]
 fn unknown_output_rejects_request_with_reason() {
     let mut h = harness();
-    let out = h.send(run("r1", &["2d", "nope"], None));
+    let out = h.send(run(&["2d", "nope"], 0));
 
-    let reasons: Vec<_> = out
-        .iter()
-        .filter_map(|a| match a {
-            Action::Rejected { request_id, reason } if request_id == "r1" => Some(reason.clone()),
-            _ => None,
-        })
-        .collect();
+    let reasons = rejections(&out);
     assert_eq!(reasons.len(), 1, "exactly one rejection: {out:?}");
     assert!(reasons[0].contains("nope"), "reason names the bad output: {}", reasons[0]);
     assert!(
-        !out.iter().any(|a| matches!(a, Action::Accepted { .. })),
+        !out.iter().any(|a| matches!(a, Action::Accepted { .. } | Action::Command { .. } | Action::Log(_))),
         "a rejected request is not accepted: {out:?}"
     );
 
     h.advance_to(1000);
-    assert!(h.commands("r1").is_empty());
-    assert!(h.log("r1").is_empty());
-    assert!(h.finished("r1").is_empty());
+    assert!(h.sched.next_deadline().is_none(), "nothing in flight");
 }

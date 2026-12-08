@@ -11,9 +11,9 @@ fn interleaved_requests_do_not_interfere() {
         .script_for("r1", "b", Some(10))
         .script_for("r2", "a", Some(10))
         .script_for("r2", "b", Some(10));
-    h.send(run("r1", &[], None)); // r1: a 0..100, b 100..110
+    h.send(run(&[], 0)); // r1: a 0..100, b 100..110
     h.advance_to(5);
-    h.send(run("r2", &[], None)); // r2: a 5..15, b 15..25
+    h.send(run(&[], 0)); // r2: a 5..15, b 15..25
 
     h.advance_to(50);
     assert_eq!(h.commands("r1"), vec!["a"], "r2 progress must not advance r1");
@@ -50,8 +50,8 @@ fn deadlines_are_per_request() {
         .script_for("r1", "b", None)
         .script_for("r2", "a", Some(10))
         .script_for("r2", "b", Some(10));
-    h.send(run("r1", &[], Some(100)));
-    h.send(run("r2", &[], None));
+    h.send(run(&[], 100)); // r1
+    h.send(run(&[], 0)); // r2
     h.advance_to(1000);
     assert_eq!(h.finished("r1"), vec![Outcome::TimedOut]);
     assert_eq!(h.finished("r2"), vec![Outcome::Completed]);
@@ -59,38 +59,34 @@ fn deadlines_are_per_request() {
 }
 
 #[test]
-fn duplicate_request_id_in_flight_is_rejected() {
-    use pipeline_scheduler_core::Action;
+fn request_ids_are_created_by_the_scheduler_and_never_reused() {
+    let mut s = scheduler(chain_pipeline());
+    let mut seen = std::collections::BTreeSet::new();
+    for t in 0..5u64 {
+        let id = accepted_id(&s.handle(run(&[], 0), t * 100));
+        assert!(!id.is_empty());
+        assert!(seen.insert(id.clone()), "id {id} handed out twice");
+        // finish it, so a reused id would not collide with one in flight
+        s.handle(status(&id, "a", StepState::Done), t * 100 + 1);
+        let out = s.handle(status(&id, "b", StepState::Done), t * 100 + 2);
+        assert_eq!(finished_in(&out, &id), vec![Outcome::Completed]);
+    }
+}
+
+#[test]
+fn request_ids_are_predictable() {
+    // r1, r2, ... in acceptance order (tests rely on this to name requests)
+    let mut s = scheduler(chain_pipeline());
+    assert_eq!(accepted_id(&s.handle(run(&[], 0), 0)), "r1");
+    assert_eq!(accepted_id(&s.handle(run(&[], 0), 0)), "r2");
+}
+
+#[test]
+fn commands_and_logs_carry_the_created_id() {
     let mut h = Harness::new(chain_pipeline()).script("a", Some(10)).script("b", Some(10));
-    h.send(run("r1", &[], None));
-    h.advance_to(5); // r1 still running a
-
-    let out = h.send(run("r1", &[], None));
-    let reasons: Vec<_> = out
-        .iter()
-        .filter_map(|a| match a {
-            Action::Rejected { request_id, reason } if request_id == "r1" => Some(reason.clone()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(reasons.len(), 1, "exactly one rejection: {out:?}");
-    assert!(reasons[0].contains("r1"), "reason names the request_id: {}", reasons[0]);
-    assert!(
-        !out.iter().any(|a| matches!(a, Action::Accepted { .. } | Action::Command { .. } | Action::Log(_))),
-        "duplicate must not accept, command or log: {out:?}"
-    );
-
-    // the original request is unaffected
+    let id = accepted_id(&h.send(run(&[], 0)));
     h.advance_to(1000);
-    assert_eq!(h.commands("r1"), vec!["a", "b"]);
-    assert_eq!(
-        h.log("r1"),
-        vec![
-            rec("r1", "a", StepState::Started, 0),
-            rec("r1", "a", StepState::Done, 10),
-            rec("r1", "b", StepState::Started, 0),
-            rec("r1", "b", StepState::Done, 10),
-        ]
-    );
-    assert_eq!(h.finished("r1"), vec![Outcome::Completed]);
+    assert_eq!(h.commands(&id), vec!["a", "b"]);
+    assert_eq!(h.log(&id).len(), 4);
+    assert_eq!(h.finished(&id), vec![Outcome::Completed]);
 }
