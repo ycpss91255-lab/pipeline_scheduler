@@ -10,7 +10,7 @@
 //! step.latest_input::<Prompt, _>("prompt", &prompt_topic, qos, |_p: Prompt| {})?;
 //! let out = step.output::<Msg>("out", &output_topic, qos)?; // names unique (G8)
 //! step.on_command(move |req: StepRequest| {
-//!     let msg: Msg = req.input("in").unwrap();           // called once all inputs are there
+//!     let msg: Arc<Msg> = req.input("in").unwrap();      // called once all inputs are there
 //!     // ... run once, publish with out.publish(..) ...
 //!     req.done();                                        // or req.failed("why")
 //! });
@@ -407,9 +407,10 @@ impl StepRequest {
     }
 
     /// The input of port `port` for this request (paired port) or the
-    /// newest one (latest port); `None` for another port or another type.
-    pub fn input<T: Message>(&self, port: &str) -> Option<T> {
-        self.inputs.get(port)?.downcast_ref::<T>().cloned()
+    /// newest one (latest port), shared rather than copied (inputs may be
+    /// large, e.g. images); `None` for another port or another type.
+    pub fn input<T: Message>(&self, port: &str) -> Option<Arc<T>> {
+        Arc::clone(self.inputs.get(port)?).downcast::<T>().ok()
     }
 
     /// Report DONE.

@@ -747,7 +747,7 @@ step.on_continuous(
 5. `CONTINUOUS` 不配對、不等待：有資料就處理（`paired_input`／`latest_input` 的 callback 收到每一則訊息）。
 6. 沒有配對或外部 port 的 node：`ONCE` 立即執行。
 
-`StepRequest::input::<T>(port)`：回傳該 port 給這個請求的輸入（配對 port 是這個請求的那筆，外部輸入是最新一則）。port 不是 `paired_input`／`latest_input` 註冊的（未註冊，或以 `input` 註冊的不配對 port），或 `T` 與該 port 的訊息型別不符時，回 `None`。
+`StepRequest::input::<T>(port)`：回傳該 port 給這個請求的輸入，型別為 `Arc<T>`（與套件保存的同一份共用，不複製；影像等大訊息也不多一份拷貝）（配對 port 是這個請求的那筆，外部輸入是最新一則）。port 不是 `paired_input`／`latest_input` 註冊的（未註冊，或以 `input` 註冊的不配對 port），或 `T` 與該 port 的訊息型別不符時，回 `None`。
 
 純邏輯在 `inputs` 模組（`InputBuffer`，時間由呼叫端傳入，可用假時鐘測試）。
 
