@@ -149,11 +149,11 @@ ROS IDL 不支援匿名結構陣列，`entries` 需要一個元素型別，因�
 
 | 欄位 | 型別 | 說明 |
 |---|---|---|
-| `step` | `string` | 接收者的步驟名稱；node 以參數 `scheduler.step`（部署參數檔設定）得知自己是哪一步，同一模組的多個實例因此可區分 |
+| `step` | `string` | 這個 port 所屬的步驟名稱；node 以參數 `scheduler.step`（部署參數檔設定）得知自己是哪一步，同一模組的多個實例因此可區分 |
 | `port` | `string` | port 名稱，對應 node 的 `~/input/<port>` 或 `~/output/<port>`；同一模組的 port 名稱在 inputs、outputs 之間唯一，因此不需要方向欄位 |
 | `topic` | `string` | 實際 topic，絕對名稱 |
 
-接線表的內容由 contract crate 的 `wiring_table(config, ns)` 產生：每個有接上的 (步驟, port, topic) 一筆，包含 wire 的兩端、`[[input]]` 的外部 topic，以及只被 `[[output]]` 取用的輸出 port。
+接線表的內容由 contract crate 的 `wiring_table(config, ns)` 產生：每個有接上的 (步驟, port) 一筆，依 config 順序：先是每條 wire 的兩端（同一輸出分岔時只列一次），再是 `[[input]]` 接的輸入（外部 topic），最後是只被 `[[output]]` 取用的輸出 port（產生的 topic）。
 
 ```text
 # msg/WiringEntry.msg
@@ -599,17 +599,23 @@ node 的每個 port 的實際 topic 依下列分層決定，**後面的蓋過前
 7. `Wiring` 用 transient local，晚啟動的 node 也會拿到最新一份。
 8. 第 4 層可在 node 的設定中關閉（D46）：參數 `scheduler.wiring.enabled`（bool，在參數檔給值，程式不寫預設值）。
 
-範例（排程器 ns 為 `vision`，pipeline `vision_v1`；seg_a 實例只取 `step: seg_a` 的 entry）：
+範例（排程器 ns 為 `vision`，pipeline `vision_v1`；seg_a 實例只套用 `step: seg_a` 的三筆 entry）：
 
 ```yaml
-# Wiring
+# Wiring（3.2 的 config 經 wiring_table(config, "vision") 產生的完整表）
 entries:
+  - {step: src,   port: frame,        topic: /vision/vision_v1/src/frame}
   - {step: seg_a, port: frame,        topic: /vision/vision_v1/src/frame}
-  - {step: seg_a, port: prompt,       topic: /vision/prompt/a}
-  - {step: seg_a, port: segmentation, topic: /vision/vision_v1/seg_a/segmentation}
   - {step: seg_b, port: frame,        topic: /vision/vision_v1/src/frame}
-  - {step: seg_b, port: prompt,       topic: /vision/prompt/b}
+  - {step: seg_a, port: segmentation, topic: /vision/vision_v1/seg_a/segmentation}
+  - {step: cmp,   port: target,       topic: /vision/vision_v1/seg_a/segmentation}
+  - {step: seg_b, port: segmentation, topic: /vision/vision_v1/seg_b/segmentation}
+  - {step: cmp,   port: reference,    topic: /vision/vision_v1/seg_b/segmentation}
   - {step: depth, port: segmentation, topic: /vision/vision_v1/seg_a/segmentation}
+  - {step: seg_a, port: prompt,       topic: /vision/prompt/a}
+  - {step: seg_b, port: prompt,       topic: /vision/prompt/b}
+  - {step: cmp,   port: result,       topic: /vision/vision_v1/cmp/result}
+  - {step: depth, port: geometry,     topic: /vision/vision_v1/depth/geometry}
 ```
 
 ```yaml

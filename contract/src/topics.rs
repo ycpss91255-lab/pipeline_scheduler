@@ -27,32 +27,28 @@ pub fn wire_topics(config: &PipelineConfig, ns: &str) -> Vec<String> {
         .collect()
 }
 
-/// Full wiring table: one entry per connected (step, port). Wires give
-/// both ends; `[[input]]` gives its external topic; an output port used only
-/// by `[[output]]` gets its generated topic.
+/// Full wiring table: one entry per connected (step, port), in config order.
+/// Wires give both ends; `[[input]]` gives its external topic; an output port
+/// used only by `[[output]]` gets its generated topic.
 pub fn wiring_table(config: &PipelineConfig, ns: &str) -> Vec<WiringEntry> {
     let mut table: Vec<WiringEntry> = Vec::new();
-    let mut push = |ep: &Endpoint, topic: &str| {
-        let e = WiringEntry { step: ep.step.clone(), port: ep.port.clone(), topic: topic.into() };
+    let mut push = |ep: &Endpoint, topic: String| {
+        let e = WiringEntry { step: ep.step.clone(), port: ep.port.clone(), topic };
         if !table.contains(&e) {
             table.push(e);
         }
     };
     for (wire, topic) in config.wires.iter().zip(wire_topics(config, ns)) {
-        push(&wire.from, &topic);
-        push(&wire.to, &topic);
+        push(&wire.from, topic.clone());
+        push(&wire.to, topic);
     }
     for input in &config.inputs {
-        push(&input.to, &input.topic);
+        push(&input.to, input.topic.clone());
     }
-    for out in &config.outputs {
-        if !table.iter().any(|e| e.step == out.from.step && e.port == out.from.port) {
-            table.push(WiringEntry {
-                step: out.from.step.clone(),
-                port: out.from.port.clone(),
-                topic: default_topic(config, ns, &out.from),
-            });
-        }
+    // Output ports not wired anywhere (a wired one already has its topic).
+    let wired_from: Vec<&Endpoint> = config.wires.iter().map(|w| &w.from).collect();
+    for out in config.outputs.iter().filter(|o| !wired_from.contains(&&o.from)) {
+        push(&out.from, default_topic(config, ns, &out.from));
     }
     table
 }
