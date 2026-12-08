@@ -12,6 +12,7 @@ fn command() -> Action {
         step: "seg_a".into(),
         mode: Mode::Once,
         params: vec![("storage_level".into(), "2".into()), ("cmp_mode".into(), "fast".into())],
+        timeout_ms: 800,
     }
 }
 
@@ -30,8 +31,18 @@ fn command_becomes_step_command() {
             step: "seg_a".into(),
             mode: 1,
             params: vec![("storage_level".into(), "2".into()), ("cmp_mode".into(), "fast".into())],
+            timeout_ms: 800,
         })
     );
+}
+
+#[test]
+fn command_timeout_saturates_at_u32_max() {
+    let mut big = command();
+    if let Action::Command { timeout_ms, .. } = &mut big {
+        *timeout_ms = u64::from(u32::MAX) + 1;
+    }
+    assert_eq!(step_command(&big).map(|m| m.timeout_ms), Some(u32::MAX));
 }
 
 #[test]

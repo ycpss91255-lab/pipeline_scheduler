@@ -40,6 +40,7 @@ fn no_params_means_empty_params() {
         step: "a".into(),
         mode: Mode::Once,
         params: vec![],
+        timeout_ms: 1000,
     }));
 }
 

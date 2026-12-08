@@ -13,6 +13,7 @@ fn run_commands_only_first_step() {
         step: "a".into(),
         mode: Mode::Once,
         params: vec![],
+        timeout_ms: DEFAULT_TIMEOUT,
     }));
     assert_eq!(h.commands("r1"), vec!["a"]);
     assert!(h.finished("r1").is_empty());

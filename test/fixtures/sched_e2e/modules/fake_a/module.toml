@@ -2,7 +2,7 @@
 name = "fake_a"
 
 [request_params]
-keys = ["level"]
+keys = ["level", "delay_out_ms"]
 
 [[inputs]]
 port = "in"

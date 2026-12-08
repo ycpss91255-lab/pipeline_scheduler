@@ -37,7 +37,13 @@ fn zero_deadline_is_not_an_immediate_timeout() {
         out,
         vec![
             Action::Accepted { request_id: "r1".into() },
-            Action::Command { request_id: "r1".into(), step: "a".into(), mode: Mode::Once, params: vec![] },
+            Action::Command {
+                request_id: "r1".into(),
+                step: "a".into(),
+                mode: Mode::Once,
+                params: vec![],
+                timeout_ms: DEFAULT_TIMEOUT,
+            },
         ]
     );
     assert!(finished_in(&s.handle(status("r1", "a", StepState::Done), 600), "r1").is_empty());

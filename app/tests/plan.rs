@@ -321,6 +321,7 @@ fn core_pipeline_accepts_declared_request_params_only() {
         step: "camera".into(),
         mode: Mode::Once,
         params: vec![("storage_level".into(), "2".into())],
+        timeout_ms: 3000,
     }));
 
     let out = s.handle(run(&[], &[("not_declared", "1")]), 1);
