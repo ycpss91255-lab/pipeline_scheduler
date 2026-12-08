@@ -74,6 +74,13 @@ else
   fail "step/Cargo.toml missing (crate pipeline_scheduler_step)"
 fi
 
+# End-to-end: fixture nodes directed by a fake scheduler.
+if WS=$WS bash test/ros_e2e.sh; then
+  pass "end-to-end (test/ros_e2e.sh)"
+else
+  fail "end-to-end (test/ros_e2e.sh)"
+fi
+
 if (( fails > 0 )); then
   echo "ros_rust: $fails check(s) failed"
   exit 1

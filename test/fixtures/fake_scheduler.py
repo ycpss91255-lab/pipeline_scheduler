@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+"""Fake scheduler for the end-to-end test (issue #2, 第二刀).
+
+Node /e2e/pipeline_scheduler with the endpoints of doc/contract.md 1.5
+(~/step_command, ~/step_status, ~/wiring). Drives the fixture nodes of
+test/fixtures/e2e_nodes (started by test/ros_e2e.sh):
+  /e2e/step_node      step seg_a, layer 4 enabled,  data /e2e/seg_a/in -> /e2e/seg_a/out
+  /e2e/step_node_off  step seg_b, layer 4 disabled, data /e2e/seg_b/in -> /e2e/seg_b/out
+  /e2e/plain_node     no integration package,       data /e2e/plain/in -> /e2e/plain/out
+Prints one "ok: <check>" / "FAIL: <check>: <why>" line per check; exit 1
+if any check failed.
+"""
+import sys
+import time
+
+import rclpy
+from rclpy.node import Node
+from rclpy.qos import (DurabilityPolicy, HistoryPolicy, QoSProfile,
+                       ReliabilityPolicy)
+from diagnostic_msgs.msg import KeyValue
+from std_msgs.msg import String
+from pipeline_scheduler_msgs.msg import (StepCommand, StepStatus, Wiring,
+                                         WiringEntry)
+
+SCHED = '/e2e/pipeline_scheduler'
+CMD_QOS = QoSProfile(reliability=ReliabilityPolicy.RELIABLE,
+                     durability=DurabilityPolicy.VOLATILE,
+                     history=HistoryPolicy.KEEP_LAST, depth=10)
+STATUS_QOS = QoSProfile(reliability=ReliabilityPolicy.RELIABLE,
+                        durability=DurabilityPolicy.VOLATILE,
+                        history=HistoryPolicy.KEEP_LAST, depth=100)
+WIRING_QOS = QoSProfile(reliability=ReliabilityPolicy.RELIABLE,
+                        durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                        history=HistoryPolicy.KEEP_LAST, depth=1)
+DATA_QOS = QoSProfile(reliability=ReliabilityPolicy.RELIABLE,
+                      durability=DurabilityPolicy.VOLATILE,
+                      history=HistoryPolicy.KEEP_LAST, depth=10)
+
+STATE = {1: 'STARTED', 2: 'DONE', 3: 'FAILED', 4: 'TIMEOUT', 5: 'SKIPPED'}
+fails = 0
+
+
+def ok(name):
+    print(f'ok:   {name}', flush=True)
+
+
+def fail(name, why):
+    global fails
+    fails += 1
+    print(f'FAIL: {name}: {why}', flush=True)
+
+
+class Fake(Node):
+    def __init__(self):
+        super().__init__('pipeline_scheduler', namespace='/e2e')
+        self.cmd_pub = self.create_publisher(StepCommand, '~/step_command', CMD_QOS)
+        self.wiring_pub = self.create_publisher(Wiring, '~/wiring', WIRING_QOS)
+        self.statuses = []
+        self.create_subscription(StepStatus, '~/step_status',
+                                 self.statuses.append, STATUS_QOS)
+        self.outputs = {}
+        self.data_pubs = {}
+        for name in ('seg_a', 'seg_b', 'plain', 'rewired'):
+            self.data_pubs[name] = self.create_publisher(
+                String, f'/e2e/{name}/in', DATA_QOS)
+        for name in ('seg_a', 'seg_b', 'plain'):
+            self.outputs[name] = []
+            self.create_subscription(
+                String, f'/e2e/{name}/out',
+                lambda m, n=name: self.outputs[n].append(m.data), DATA_QOS)
+
+    def spin_for(self, seconds):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            rclpy.spin_once(self, timeout_sec=0.05)
+
+    def wait(self, cond, seconds):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if cond():
+                return True
+            rclpy.spin_once(self, timeout_sec=0.05)
+        return cond()
+
+    def subs(self, topic):
+        return [i.node_name for i in self.get_subscriptions_info_by_topic(topic)
+                if i.node_name != 'pipeline_scheduler']
+
+    def command(self, request_id, step, mode, params=()):
+        msg = StepCommand(request_id=request_id, step=step, mode=mode,
+                          params=[KeyValue(key=k, value=v) for k, v in params])
+        self.cmd_pub.publish(msg)
+
+    def status_of(self, request_id):
+        return [s for s in self.statuses if s.request_id == request_id]
+
+    def send(self, port, data):
+        self.data_pubs[port].publish(String(data=data))
+
+
+def fmt(statuses):
+    return [(s.request_id, s.step, STATE.get(s.state, s.state), s.detail,
+             s.duration_ms) for s in statuses]
+
+
+def check_qos(f):
+    name = 'QoS of the integration package endpoints (contract 1.5)'
+    want = {
+        f'{SCHED}/step_command': ('sub', ReliabilityPolicy.RELIABLE, DurabilityPolicy.VOLATILE),
+        f'{SCHED}/wiring': ('sub', ReliabilityPolicy.RELIABLE, DurabilityPolicy.TRANSIENT_LOCAL),
+        f'{SCHED}/step_status': ('pub', ReliabilityPolicy.RELIABLE, DurabilityPolicy.VOLATILE),
+    }
+    bad = []
+    for topic, (kind, rel, dur) in want.items():
+        infos = (f.get_subscriptions_info_by_topic(topic) if kind == 'sub'
+                 else f.get_publishers_info_by_topic(topic))
+        infos = [i for i in infos if i.node_name == 'step_node']
+        if not infos:
+            bad.append(f'{topic}: no {kind} of step_node')
+            continue
+        q = infos[0].qos_profile
+        if q.reliability != rel or q.durability != dur:
+            bad.append(f'{topic}: {q.reliability.name}/{q.durability.name}, want {rel.name}/{dur.name}')
+    fail(name, '; '.join(bad)) if bad else ok(name)
+
+
+def main():
+    rclpy.init()
+    f = Fake()
+
+    # Both step nodes subscribe step_command / wiring and publish step_status.
+    if not f.wait(lambda: sorted(f.subs(f'{SCHED}/step_command')) == ['step_node', 'step_node_off']
+                  and sorted(f.subs(f'{SCHED}/wiring')) == ['step_node', 'step_node_off']
+                  and f.count_publishers(f'{SCHED}/step_status') >= 2, 30):
+        fail('step nodes subscribe <scheduler.node>/step_command and /wiring, publish /step_status',
+             f'step_command subs={f.subs(SCHED + "/step_command")} wiring subs={f.subs(SCHED + "/wiring")} '
+             f'step_status pubs={f.count_publishers(SCHED + "/step_status")}')
+        print(f'fake_scheduler: {fails} check(s) failed')
+        return 1
+    ok('step nodes subscribe <scheduler.node>/step_command and /wiring, publish /step_status')
+    check_qos(f)
+    f.wait(lambda: f.data_pubs['seg_a'].get_subscription_count() >= 1
+           and f.data_pubs['plain'].get_subscription_count() >= 1, 10)
+
+    # FAILED with detail: ONCE before any input.
+    name = 'ONCE without input -> STARTED, FAILED with detail'
+    f.command('r-fail', 'seg_a', StepCommand.ONCE)
+    f.wait(lambda: len(f.status_of('r-fail')) >= 2, 10)
+    got = f.status_of('r-fail')
+    states = [STATE.get(s.state) for s in got]
+    if states == ['STARTED', 'FAILED'] and got[1].step == 'seg_a' \
+            and got[1].detail == "input 'data' has no message":
+        ok(name)
+    else:
+        fail(name, fmt(got))
+
+    # ONCE -> STARTED, DONE; output produced.
+    name = 'ONCE -> STARTED then DONE (request_id, step, duration, stamp), output published'
+    f.send('seg_a', 'A')
+    f.spin_for(1.0)
+    f.command('r-1', 'seg_a', StepCommand.ONCE, [('storage_level', '2')])
+    f.wait(lambda: len(f.status_of('r-1')) >= 2 and 'processed: A' in f.outputs['seg_a'], 10)
+    got = f.status_of('r-1')
+    states = [STATE.get(s.state) for s in got]
+    if (states == ['STARTED', 'DONE'] and all(s.step == 'seg_a' for s in got)
+            and got[0].duration_ms == 0 and got[1].duration_ms >= got[0].duration_ms
+            and got[1].stamp.sec > 0
+            and (got[1].stamp.sec, got[1].stamp.nanosec) >= (got[0].stamp.sec, got[0].stamp.nanosec)
+            and f.outputs['seg_a'] == ['processed: A']):
+        ok(name)
+    else:
+        fail(name, f'{fmt(got)} outputs={f.outputs["seg_a"]}')
+
+    # The node drops the request without a result: FAILED from the package.
+    name = 'StepRequest dropped without done/failed -> FAILED "dropped without result"'
+    f.send('seg_a', 'drop')
+    f.spin_for(1.0)
+    f.command('r-drop', 'seg_a', StepCommand.ONCE)
+    f.wait(lambda: len(f.status_of('r-drop')) >= 2, 10)
+    got = f.status_of('r-drop')
+    if [STATE.get(s.state) for s in got] == ['STARTED', 'FAILED'] \
+            and got[1].detail == 'dropped without result':
+        ok(name)
+    else:
+        fail(name, fmt(got))
+
+    # Wrong step: no answer from anyone.
+    name = 'ONCE for an unknown step -> no StepStatus'
+    f.command('r-wrong', 'seg_x', StepCommand.ONCE)
+    f.spin_for(2.0)
+    got = f.status_of('r-wrong')
+    fail(name, fmt(got)) if got else ok(name)
+
+    # Invalid mode for its own step: FAILED "invalid mode 0".
+    name = 'mode 0 for own step -> FAILED, detail "invalid mode 0"'
+    f.command('r-bad', 'seg_a', 0)
+    f.wait(lambda: any(s.state == StepStatus.FAILED for s in f.status_of('r-bad')), 10)
+    got = f.status_of('r-bad')
+    if any(s.state == StepStatus.FAILED and 'invalid mode 0' in s.detail for s in got):
+        ok(name)
+    else:
+        fail(name, fmt(got))
+
+    # Wiring: seg_a's input moves to /e2e/rewired/in; seg_b (disabled) and
+    # the plain node are named too but must not move.
+    table = Wiring(entries=[
+        WiringEntry(step='seg_a', port='data', topic='/e2e/rewired/in'),
+        WiringEntry(step='seg_b', port='data', topic='/e2e/rewired/in'),
+        WiringEntry(step='plain', port='data', topic='/e2e/rewired/in'),
+        WiringEntry(step='plain_node', port='data', topic='/e2e/rewired/in'),
+    ])
+    f.wiring_pub.publish(table)
+    name = 'Wiring rewires seg_a input: subscribes the new topic, leaves the old'
+    moved = f.wait(lambda: 'step_node' in f.subs('/e2e/rewired/in')
+                   and 'step_node' not in f.subs('/e2e/seg_a/in'), 10)
+    if moved:
+        ok(name)
+    else:
+        fail(name, f'rewired subs={f.subs("/e2e/rewired/in")} old subs={f.subs("/e2e/seg_a/in")}')
+
+    name = 'after Wiring: data on the new topic is processed, the old topic is not received'
+    f.wait(lambda: f.data_pubs['rewired'].get_subscription_count() >= 1, 5)
+    f.outputs['seg_a'].clear()
+    f.send('seg_a', 'OLD')
+    f.spin_for(0.5)
+    f.send('rewired', 'NEW')
+    f.spin_for(1.0)
+    f.command('r-2', 'seg_a', StepCommand.ONCE)
+    f.wait(lambda: any(s.state == StepStatus.DONE for s in f.status_of('r-2')), 10)
+    f.spin_for(0.5)
+    got = f.status_of('r-2')
+    if [STATE.get(s.state) for s in got] == ['STARTED', 'DONE'] \
+            and f.outputs['seg_a'] == ['processed: NEW']:
+        ok(name)
+    else:
+        fail(name, f'{fmt(got)} outputs={f.outputs["seg_a"]}')
+
+    name = 'scheduler.wiring.enabled=false: Wiring does not move seg_b'
+    f.spin_for(2.0)
+    subs_new, subs_old = f.subs('/e2e/rewired/in'), f.subs('/e2e/seg_b/in')
+    if 'step_node_off' in subs_old and 'step_node_off' not in subs_new:
+        ok(name)
+    else:
+        fail(name, f'seg_b old subs={subs_old} rewired subs={subs_new}')
+
+    name = 'node without the package: Wiring changes nothing, data still flows'
+    subs_new, subs_old = f.subs('/e2e/rewired/in'), f.subs('/e2e/plain/in')
+    f.send('plain', 'P')
+    f.wait(lambda: 'processed: P' in f.outputs['plain'], 5)
+    if 'plain_node' in subs_old and 'plain_node' not in subs_new \
+            and f.outputs['plain'] == ['processed: P']:
+        ok(name)
+    else:
+        fail(name, f'plain subs={subs_old} rewired subs={subs_new} outputs={f.outputs["plain"]}')
+
+    f.destroy_node()
+    rclpy.shutdown()
+    print(f'fake_scheduler: {fails} check(s) failed' if fails else 'fake_scheduler: all checks passed')
+    return 1 if fails else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
