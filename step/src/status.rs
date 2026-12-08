@@ -71,7 +71,13 @@ impl StepRun {
 
     /// DONE report at `now`.
     pub fn done(&self, now: Duration) -> Status {
-        self.report(State::Done, String::new(), now)
+        self.done_with(now, "")
+    }
+
+    /// DONE report at `now` with `detail` (e.g. the items skipped); an
+    /// empty `detail` is the same as [`StepRun::done`].
+    pub fn done_with(&self, now: Duration, detail: &str) -> Status {
+        self.report(State::Done, detail.to_string(), now)
     }
 
     /// FAILED report at `now`; an empty `reason` becomes `failed`.
