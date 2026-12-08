@@ -181,9 +181,9 @@ WiringEntry[] entries
 
 | 鍵 | 必填 | 說明 |
 |---|---|---|
-| `[module].name` | 是 | 模組名稱；snake_case，等於 node 名稱【草案：等於 node 名稱】 |
-| `[[inputs]].port` | 是 | 輸入 port 名稱，snake_case；node 端為 `~/input/<port>` |
-| `[[inputs]].type` | 是 | 訊息型別，完整名稱 `<package>/msg/<Type>` |
+| `[module].name` | 是 | 模組名稱；snake_case（目前 crate 不檢查，見缺口 G17），等於 node 名稱【草案：等於 node 名稱】 |
+| `[[inputs]].port` | 是 | 輸入 port 名稱，snake_case（目前 crate 不檢查，見缺口 G17）；node 端為 `~/input/<port>` |
+| `[[inputs]].type` | 是 | 訊息型別，完整名稱 `<package>/msg/<Type>`（目前 crate 不檢查格式，見缺口 G16） |
 | `[[outputs]].port` | 是 | 輸出 port 名稱；node 端為 `~/output/<port>` |
 | `[[outputs]].type` | 是 | 同上 |
 
@@ -431,7 +431,7 @@ from = "depth.geometry"
 
 ### 3.3 錯誤訊息範例
 
-以下是對 3.1 的範例做錯誤修改後，contract crate 實際的 `Display` 輸出（以 crate 實作為準）。`wire[i]` 是 `[[wire]]` 在 config.toml 中的順序（從 0 起算）。
+以下為示意；確切文字以 crate 的 `Display` 為準。範例是對 3.1 做錯誤修改後的輸出。`wire[i]` 是 `[[wire]]` 在 config.toml 中的順序（從 0 起算）。
 
 `check_wiring`（一次回報全部錯誤）：
 
@@ -537,3 +537,4 @@ entries:
 | G14 | 步驟沒有任何上游也不在任何 output 路徑上，是否算錯（環已定為錯誤）。 | 檢查規則 | 無用步驟給警告或不檢查，留 #1 |
 | G15 | `on_request` 是 lead 命名；D11 只寫「按請求觸發」。`realtime` 步驟接到 `on_request` 步驟的輸入（on_request → realtime）是否允許。 | config 格式 | 寫進 issue 定案 |
 | G16 | 型別字串是否允許 `pkg/Type`（省略 `msg/`）等其他寫法；目前「完全相同」會把等價寫法判為不符。 | 型別比對 | 規定只接受 `<pkg>/msg/<Type>`，解析時就檢查格式 |
+| G17 | `[module].name`、port 名稱、步驟名稱是否必須是 snake_case；目前 crate 只檢查不可為空，不檢查命名格式。 | module.toml、config.toml 解析 | 規定 snake_case（`[a-z][a-z0-9_]*`），解析時就檢查 |
