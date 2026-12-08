@@ -1,0 +1,8 @@
+[package]
+name = "pipeline_scheduler_contract"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Parse module.toml / config.toml and check wiring types (pure Rust, no ROS) (#2)"
+
+[dependencies]
