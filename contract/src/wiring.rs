@@ -1,5 +1,13 @@
 //! Wiring check: every wire/output/after must resolve, port types must match
 //! exactly, every input must be wired exactly once, and steps must not cycle.
+//!
+//! Conventions (decided in GREEN, see issue #2 review):
+//! - A step name defined twice reports `DuplicateStep`; only the first definition is used.
+//! - A step whose module has no module.toml reports `UnknownModule` once; its ports are
+//!   not checked further (no cascade of port errors).
+//! - An input counts as wired only when both ends of the wire resolve to existing ports.
+//! - `wire` and `after` are both ordering edges; each strongly connected component
+//!   with a cycle reports one `Cycle`.
 
 use std::collections::{HashMap, HashSet};
 
@@ -39,103 +47,12 @@ pub enum WiringError {
 /// Check `config` against the given module specs; reports every error found.
 pub fn check_wiring(config: &PipelineConfig, modules: &[ModuleSpec]) -> Result<(), Vec<WiringError>> {
     let mut errs = Vec::new();
-
-    let module_by_name: HashMap<&str, &ModuleSpec> =
-        modules.iter().map(|m| (m.name.as_str(), m)).collect();
-
-    // Step name -> its module spec (None if the module is unknown). First definition wins.
-    let mut order: Vec<&str> = Vec::new();
-    let mut steps: HashMap<&str, Option<&ModuleSpec>> = HashMap::new();
-    for step in &config.steps {
-        if steps.contains_key(step.name.as_str()) {
-            errs.push(WiringError::DuplicateStep { step: step.name.clone() });
-            continue;
-        }
-        let spec = module_by_name.get(step.module.as_str()).copied();
-        if spec.is_none() {
-            errs.push(WiringError::UnknownModule {
-                step: step.name.clone(),
-                module: step.module.clone(),
-            });
-        }
-        order.push(&step.name);
-        steps.insert(&step.name, spec);
-    }
-
-    // Resolve an endpoint to a port. Errors are pushed; a step with an unknown
-    // module resolves to None silently (already reported as UnknownModule).
-    let resolve = |ep: &Endpoint, output: bool, errs: &mut Vec<WiringError>| -> Option<Port> {
-        let Some(spec) = steps.get(ep.step.as_str()) else {
-            errs.push(WiringError::UnknownStep { step: ep.step.clone() });
-            return None;
-        };
-        let spec = (*spec)?;
-        let ports = if output { &spec.outputs } else { &spec.inputs };
-        let found = ports.iter().find(|p| p.port == ep.port).cloned();
-        if found.is_none() {
-            let (step, port) = (ep.step.clone(), ep.port.clone());
-            errs.push(if output {
-                WiringError::UnknownOutputPort { step, port }
-            } else {
-                WiringError::UnknownInputPort { step, port }
-            });
-        }
-        found
-    };
-
-    let mut connected: HashSet<(&str, &str)> = HashSet::new();
-    for wire in &config.wires {
-        let from = resolve(&wire.from, true, &mut errs);
-        let to = resolve(&wire.to, false, &mut errs);
-        let (Some(from), Some(to)) = (from, to) else { continue };
-        if from.ty != to.ty {
-            errs.push(WiringError::TypeMismatch {
-                from_step: wire.from.step.clone(),
-                from_port: wire.from.port.clone(),
-                from_type: from.ty,
-                to_step: wire.to.step.clone(),
-                to_port: wire.to.port.clone(),
-                to_type: to.ty,
-            });
-        }
-        if !connected.insert((&wire.to.step, &wire.to.port)) {
-            errs.push(WiringError::DuplicateInput {
-                step: wire.to.step.clone(),
-                port: wire.to.port.clone(),
-            });
-        }
-    }
-
-    let mut output_names: HashSet<&str> = HashSet::new();
-    for out in &config.outputs {
-        if !output_names.insert(&out.name) {
-            errs.push(WiringError::DuplicateOutput { name: out.name.clone() });
-        }
-        resolve(&out.from, true, &mut errs);
-    }
-
-    for step in &config.steps {
-        for dep in &step.after {
-            if !steps.contains_key(dep.as_str()) {
-                errs.push(WiringError::UnknownStep { step: dep.clone() });
-            }
-        }
-    }
-
-    for name in &order {
-        if let Some(spec) = steps[name] {
-            for input in &spec.inputs {
-                if !connected.contains(&(*name, input.port.as_str())) {
-                    errs.push(WiringError::UnconnectedInput {
-                        step: name.to_string(),
-                        port: input.port.clone(),
-                    });
-                }
-            }
-        }
-    }
-
-    errs.extend(find_cycles(config, &order, &steps));
+    let steps = StepTable::build(config, modules, &mut errs);
+    let wired = check_wires(config, &steps, &mut errs);
+    check_outputs(config, &steps, &mut errs);
+    check_after(config, &steps, &mut errs);
+    check_unconnected_inputs(&steps, &wired, &mut errs);
+    errs.extend(find_cycles(config, &steps));
 
     if errs.is_empty() {
         Ok(())
@@ -144,24 +61,155 @@ pub fn check_wiring(config: &PipelineConfig, modules: &[ModuleSpec]) -> Result<(
     }
 }
 
-/// One `Cycle` error per strongly connected component that contains a cycle.
-/// Edges: wire from-step -> to-step, and `after` dep -> step (known steps only).
-fn find_cycles<T>(config: &PipelineConfig, order: &[&str], steps: &HashMap<&str, T>) -> Vec<WiringError> {
-    let mut succ: HashMap<&str, HashSet<&str>> = HashMap::new();
-    let mut add = |a: &str, b: &str| {
-        if let (Some((a, _)), Some((b, _))) = (steps.get_key_value(a), steps.get_key_value(b)) {
-            succ.entry(*a).or_default().insert(*b);
+#[derive(Clone, Copy)]
+enum Direction {
+    Input,
+    Output,
+}
+
+/// The pipeline's steps in config order, each with its module spec
+/// (`None` when the module is unknown).
+struct StepTable<'a> {
+    order: Vec<&'a str>,
+    spec: HashMap<&'a str, Option<&'a ModuleSpec>>,
+}
+
+impl<'a> StepTable<'a> {
+    /// Index steps; reports `DuplicateStep` and `UnknownModule`.
+    fn build(config: &'a PipelineConfig, modules: &'a [ModuleSpec], errs: &mut Vec<WiringError>) -> Self {
+        let module_by_name: HashMap<&str, &ModuleSpec> =
+            modules.iter().map(|m| (m.name.as_str(), m)).collect();
+        let mut table = Self { order: Vec::new(), spec: HashMap::new() };
+        for step in &config.steps {
+            if table.contains(&step.name) {
+                errs.push(WiringError::DuplicateStep { step: step.name.clone() });
+                continue;
+            }
+            let spec = module_by_name.get(step.module.as_str()).copied();
+            if spec.is_none() {
+                errs.push(WiringError::UnknownModule {
+                    step: step.name.clone(),
+                    module: step.module.clone(),
+                });
+            }
+            table.order.push(&step.name);
+            table.spec.insert(&step.name, spec);
         }
-    };
-    for wire in &config.wires {
-        add(&wire.from.step, &wire.to.step);
+        table
     }
-    for step in &config.steps {
-        for dep in &step.after {
-            add(dep, &step.name);
+
+    fn contains(&self, step: &str) -> bool {
+        self.spec.contains_key(step)
+    }
+
+    /// Known steps (with a known module), in config order.
+    fn with_spec(&self) -> impl Iterator<Item = (&'a str, &'a ModuleSpec)> + '_ {
+        self.order
+            .iter()
+            .filter_map(|name| self.spec[name].map(|spec| (*name, spec)))
+    }
+
+    /// Resolve `ep` to a port on the given side. Pushes `UnknownStep` or
+    /// `Unknown{Input,Output}Port`; a step with an unknown module resolves to
+    /// `None` silently (already reported as `UnknownModule`).
+    fn resolve(&self, ep: &Endpoint, dir: Direction, errs: &mut Vec<WiringError>) -> Option<&'a Port> {
+        let Some(spec) = self.spec.get(ep.step.as_str()) else {
+            errs.push(WiringError::UnknownStep { step: ep.step.clone() });
+            return None;
+        };
+        let spec = (*spec)?;
+        let ports = match dir {
+            Direction::Input => &spec.inputs,
+            Direction::Output => &spec.outputs,
+        };
+        let found = ports.iter().find(|p| p.port == ep.port);
+        if found.is_none() {
+            let (step, port) = (ep.step.clone(), ep.port.clone());
+            errs.push(match dir {
+                Direction::Input => WiringError::UnknownInputPort { step, port },
+                Direction::Output => WiringError::UnknownOutputPort { step, port },
+            });
+        }
+        found
+    }
+}
+
+/// Check each wire's ends and types; returns the set of wired `(step, input port)`.
+fn check_wires<'c>(
+    config: &'c PipelineConfig,
+    steps: &StepTable,
+    errs: &mut Vec<WiringError>,
+) -> HashSet<(&'c str, &'c str)> {
+    let mut wired = HashSet::new();
+    for wire in &config.wires {
+        let from = steps.resolve(&wire.from, Direction::Output, errs);
+        let to = steps.resolve(&wire.to, Direction::Input, errs);
+        let (Some(from), Some(to)) = (from, to) else { continue };
+        if from.ty != to.ty {
+            errs.push(WiringError::TypeMismatch {
+                from_step: wire.from.step.clone(),
+                from_port: wire.from.port.clone(),
+                from_type: from.ty.clone(),
+                to_step: wire.to.step.clone(),
+                to_port: wire.to.port.clone(),
+                to_type: to.ty.clone(),
+            });
+        }
+        if !wired.insert((wire.to.step.as_str(), wire.to.port.as_str())) {
+            errs.push(WiringError::DuplicateInput {
+                step: wire.to.step.clone(),
+                port: wire.to.port.clone(),
+            });
+        }
+    }
+    wired
+}
+
+fn check_outputs(config: &PipelineConfig, steps: &StepTable, errs: &mut Vec<WiringError>) {
+    let mut names = HashSet::new();
+    for out in &config.outputs {
+        if !names.insert(out.name.as_str()) {
+            errs.push(WiringError::DuplicateOutput { name: out.name.clone() });
+        }
+        steps.resolve(&out.from, Direction::Output, errs);
+    }
+}
+
+fn check_after(config: &PipelineConfig, steps: &StepTable, errs: &mut Vec<WiringError>) {
+    let unknown = config.steps.iter().flat_map(|s| &s.after).filter(|dep| !steps.contains(dep));
+    errs.extend(unknown.map(|dep| WiringError::UnknownStep { step: dep.clone() }));
+}
+
+fn check_unconnected_inputs(steps: &StepTable, wired: &HashSet<(&str, &str)>, errs: &mut Vec<WiringError>) {
+    for (name, spec) in steps.with_spec() {
+        for input in &spec.inputs {
+            if !wired.contains(&(name, input.port.as_str())) {
+                errs.push(WiringError::UnconnectedInput {
+                    step: name.to_string(),
+                    port: input.port.clone(),
+                });
+            }
+        }
+    }
+}
+
+/// One `Cycle` per strongly connected component that contains a cycle, steps in
+/// config order. Edges: wire from-step -> to-step and `after` dep -> step,
+/// between known steps only. Quadratic in the number of steps, which is small.
+fn find_cycles(config: &PipelineConfig, steps: &StepTable) -> Vec<WiringError> {
+    let mut succ: HashMap<&str, HashSet<&str>> = HashMap::new();
+    let edges = config
+        .wires
+        .iter()
+        .map(|w| (w.from.step.as_str(), w.to.step.as_str()))
+        .chain(config.steps.iter().flat_map(|s| s.after.iter().map(|dep| (dep.as_str(), s.name.as_str()))));
+    for (a, b) in edges {
+        if steps.contains(a) && steps.contains(b) {
+            succ.entry(a).or_default().insert(b);
         }
     }
 
+    // Steps reachable from `start` by one or more edges.
     let reach = |start: &str| -> HashSet<&str> {
         let mut seen = HashSet::new();
         let mut stack: Vec<&str> = succ.get(start).into_iter().flatten().copied().collect();
@@ -172,22 +220,23 @@ fn find_cycles<T>(config: &PipelineConfig, order: &[&str], steps: &HashMap<&str,
         }
         seen
     };
-    let reachable: HashMap<&str, HashSet<&str>> = order.iter().map(|n| (*n, reach(n))).collect();
+    let reachable: HashMap<&str, HashSet<&str>> = steps.order.iter().map(|n| (*n, reach(n))).collect();
 
-    let mut assigned: HashSet<&str> = HashSet::new();
+    let mut assigned = HashSet::new();
     let mut errs = Vec::new();
-    for a in order {
+    for &a in &steps.order {
         if assigned.contains(a) || !reachable[a].contains(a) {
             continue;
         }
-        let comp: Vec<&str> = order
+        let component: Vec<&str> = steps
+            .order
             .iter()
             .copied()
             .filter(|b| reachable[a].contains(b) && reachable[b].contains(a))
             .collect();
-        assigned.extend(&comp);
+        assigned.extend(component.iter().copied());
         errs.push(WiringError::Cycle {
-            steps: comp.iter().map(|s| s.to_string()).collect(),
+            steps: component.iter().map(|s| s.to_string()).collect(),
         });
     }
     errs

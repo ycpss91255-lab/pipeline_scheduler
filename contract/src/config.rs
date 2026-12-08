@@ -12,7 +12,7 @@ pub enum Mode {
     OnRequest,
 }
 
-/// `<step>.<port>`.
+/// `<step>.<port>`, split at the first `.` (both parts non-empty).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Endpoint {
     pub step: String,
@@ -31,6 +31,7 @@ impl Endpoint {
     }
 }
 
+/// One `[[step]]`; `mode` is already resolved (falls back to `[pipeline].mode`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step {
     pub name: String,
@@ -39,12 +40,14 @@ pub struct Step {
     pub after: Vec<String>,
 }
 
+/// One `[[wire]]`: an output port feeding an input port.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Wire {
     pub from: Endpoint,
     pub to: Endpoint,
 }
 
+/// One `[[output]]`: a named pipeline output taken from a step's output port.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Output {
     pub name: String,
@@ -115,7 +118,7 @@ impl PipelineConfig {
             .collect();
         let wires = raw
             .wire
-            .iter()
+            .into_iter()
             .map(|w| {
                 Ok(Wire {
                     from: Endpoint::parse(&w.from)?,
