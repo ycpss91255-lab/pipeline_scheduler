@@ -15,9 +15,11 @@
 //! On a ONCE command the node turns the input payload into an output with
 //! `transform(payload, params)`, prints
 //! `<name>: <request_id> params=<k=v,...> in=<payload> out=<output>` on
-//! stdout, reports DONE and publishes `<request_id>|<output>`. With the
-//! request parameter `delay_out_ms=<n>` it publishes `n` ms after DONE (so
-//! the next step's command arrives before its input).
+//! stdout, reports DONE and publishes `<request_id>|<output>`. A fake whose
+//! module.toml declares the request parameter `delay_out_ms` (fake_a only;
+//! a module reads only the keys it declares) publishes `n` ms after DONE
+//! when the request carries `delay_out_ms=<n>`, so the next step's command
+//! arrives before its input.
 
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -52,8 +54,9 @@ pub fn payload_of(data: &str) -> &str {
 }
 
 /// Run fake module node `name` until it is stopped.
-pub fn main(name: &str, input: Input, transform: Transform) -> ExitCode {
-    match run(name, input, transform) {
+/// `reads_delay`: the module declares [`DELAY_PARAM`] in `[request_params]`.
+pub fn main(name: &str, input: Input, reads_delay: bool, transform: Transform) -> ExitCode {
+    match run(name, input, reads_delay, transform) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("{name}: {e}");
@@ -73,7 +76,12 @@ fn data_qos() -> QoSProfile {
     QOS_PROFILE_DEFAULT.reliable().volatile().keep_last(10)
 }
 
-fn run(name: &str, input: Input, transform: Transform) -> Result<(), Box<dyn std::error::Error>> {
+fn run(
+    name: &str,
+    input: Input,
+    reads_delay: bool,
+    transform: Transform,
+) -> Result<(), Box<dyn std::error::Error>> {
     let context = Context::default_from_env()?;
     let mut executor = context.create_basic_executor();
     let node = executor.create_node(name)?;
@@ -108,6 +116,7 @@ fn run(name: &str, input: Input, transform: Transform) -> Result<(), Box<dyn std
         let delay = req
             .params()
             .iter()
+            .filter(|_| reads_delay)
             .find(|(k, _)| k == DELAY_PARAM)
             .and_then(|(_, v)| v.parse::<u64>().ok())
             .unwrap_or(0);
