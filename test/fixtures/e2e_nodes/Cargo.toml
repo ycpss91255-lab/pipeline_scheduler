@@ -1,0 +1,27 @@
+[package]
+name = "e2e_nodes"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+description = "End-to-end fixture (issue #2, 第二刀): the ros_node-rs example node, as is (plain_node) and with the integration package (step_node)."
+
+# Standalone: not part of any Cargo workspace.
+[workspace]
+
+[dependencies]
+pipeline_scheduler_step = { path = "../../../step" }
+rclrs = "0.8"
+ros-env = "0.3"
+
+[[bin]]
+name = "plain_node"
+path = "src/bin/plain_node.rs"
+
+[[bin]]
+name = "step_node"
+path = "src/bin/step_node.rs"
+
+[[bin]]
+name = "idle_step_node"
+path = "src/bin/idle_step_node.rs"

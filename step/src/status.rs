@@ -64,6 +64,11 @@ impl StepRun {
         (run, status)
     }
 
+    /// The request this run belongs to.
+    pub fn request_id(&self) -> &str {
+        &self.request_id
+    }
+
     /// DONE report at `now`.
     pub fn done(&self, now: Duration) -> Status {
         self.report(State::Done, String::new(), now)

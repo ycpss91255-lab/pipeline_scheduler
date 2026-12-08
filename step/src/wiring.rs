@@ -68,6 +68,8 @@ impl WiringState {
         }
         let mut target = self.base.clone();
         for entry in table.iter().filter(|e| e.step == self.step) {
+            // Port names are unique across inputs and outputs (G8), so an
+            // entry names at most one port.
             for side in [&mut target.inputs, &mut target.outputs] {
                 if let Some(topic) = side.get_mut(&entry.port) {
                     topic.clone_from(&entry.topic);

@@ -1,0 +1,9 @@
+/e2e/plain_node:
+  ros__parameters:
+    topics:
+      input:
+        data: /e2e/plain/in
+      output:
+        data: /e2e/plain/out
+    processing:
+      prefix: "processed: "
