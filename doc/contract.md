@@ -710,7 +710,7 @@ step.on_continuous(
 - 同一 (step, port) 出現多筆時，以後面的為準。
 - 公告改變某 port 的 topic 時：輸入 port 先取消舊訂閱、再訂閱新 topic；輸出 port 換成新 topic 的 publisher，`output` 回傳的 handle 自動跟著換。topic 沒變的 port 不重建。
 - 在公告之後才建立的 port，也會套用最後一份公告。
-- port 名稱在 inputs、outputs 之間唯一（G8），因此一筆 entry 最多對應一個 port。`StepNode::input`／`output` 註冊時若名稱已被另一方向使用，回錯並寫出 port 名稱。
+- port 名稱在 inputs、outputs 之間唯一（G8），因此一筆 entry 最多對應一個 port。`StepNode::input`／`output` 註冊時若名稱已被使用（另一方向，或同一方向重複註冊），回錯並寫出 port 名稱。
 - `scheduler.wiring.enabled = false`：忽略所有公告。
 
 ---

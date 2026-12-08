@@ -412,13 +412,16 @@ impl Shared {
     /// current topic (the last announcement applies to it too).
     fn add_port(&self, dir: Direction, port: &str, topic: &str, rebuild: Rebuild) -> Result<(), StepError> {
         let mut ports = self.ports.lock().unwrap();
-        let (other, other_name) = match dir {
-            Direction::Input => (&ports.base.outputs, "an output"),
-            Direction::Output => (&ports.base.inputs, "an input"),
-        };
-        if other.contains_key(port) {
+        // Port names are unique across both sides (G8).
+        let taken = [
+            (&ports.base.inputs, "an input"),
+            (&ports.base.outputs, "an output"),
+        ]
+        .into_iter()
+        .find(|(side, _)| side.contains_key(port));
+        if let Some((_, what)) = taken {
             return Err(StepError(format!(
-                "port '{port}' is already {other_name}: input and output port names must differ (G8)"
+                "port '{port}' is already registered as {what}: port names must be unique across inputs and outputs (G8)"
             )));
         }
         let side = match dir {
