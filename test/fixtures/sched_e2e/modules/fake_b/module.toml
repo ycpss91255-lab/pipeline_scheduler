@@ -1,0 +1,10 @@
+[module]
+name = "fake_b"
+
+[[inputs]]
+port = "in"
+type = "std_msgs/msg/String"
+
+[[outputs]]
+port = "out"
+type = "std_msgs/msg/String"

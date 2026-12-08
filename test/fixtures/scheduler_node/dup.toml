@@ -1,0 +1,17 @@
+# Valid on its own, but its module directory declares the same [module].name
+# as modules/fake_src (used by chain.toml): a startup error with chain.toml.
+[pipeline]
+name = "dup"
+mode = "on_request"
+timeout_ms = 1000
+
+[modules]
+paths = ["modules_other/fake_src"]
+
+[[step]]
+name = "d"
+module = "fake_src"
+
+[[output]]
+name = "out"
+from = "d.out"

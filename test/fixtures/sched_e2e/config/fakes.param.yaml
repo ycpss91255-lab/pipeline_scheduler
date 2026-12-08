@@ -1,0 +1,26 @@
+# Layers 1–3 topics are deliberately NOT the wired ones: data reaches b
+# only if the scheduler's Wiring announcement takes effect.
+/e2e/fake_a:
+  ros__parameters:
+    scheduler:
+      step: a
+      node: /e2e/pipeline_scheduler
+      wiring:
+        enabled: true
+    topics:
+      input:
+        in: /e2e_unwired/a/in
+      output:
+        out: /e2e_unwired/a/out
+/e2e/fake_b:
+  ros__parameters:
+    scheduler:
+      step: b
+      node: /e2e/pipeline_scheduler
+      wiring:
+        enabled: true
+    topics:
+      input:
+        in: /e2e_unwired/b/in
+      output:
+        out: /e2e_unwired/b/out

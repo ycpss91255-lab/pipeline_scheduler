@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""Driver of the scheduler integration test (test/scheduler_e2e.sh).
+
+The real scheduler node runs as /e2e/pipeline_scheduler with config/chain.toml;
+fake_a (step a) and fake_b (step b) run as /e2e/fake_a and /e2e/fake_b.
+
+  driver.py <request_id_file>
+
+1. Publishes "hello" on the external input /e2e_ext/prompt (every 0.2 s).
+2. Waits until the Wiring announcement took effect: fake_a publishes on
+   /e2e/chain/a/out, fake_b subscribes it, fake_a subscribes /e2e_ext/prompt.
+3. Calls /e2e/pipeline_scheduler/run (pipeline chain, params level=3) and
+   writes the request id to <request_id_file>.
+4. Checks ~/action_log (a STARTED, a DONE, b STARTED, b DONE), the data on
+   the announced topics, nothing on the layers 1-3 topics, and that the
+   scheduler neither publishes nor subscribes any data topic (D44).
+
+Prints `ok:` / `FAIL:` lines; exit 1 if any check failed.
+"""
+
+import sys
+import time
+
+import rclpy
+from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
+
+from diagnostic_msgs.msg import KeyValue
+from pipeline_scheduler_msgs.msg import StepStatus
+from pipeline_scheduler_msgs.srv import Run
+from std_msgs.msg import String
+
+SCHED = "/e2e/pipeline_scheduler"
+EXT = "/e2e_ext/prompt"
+A_OUT = "/e2e/chain/a/out"
+B_OUT = "/e2e/chain/b/out"
+UNWIRED = ["/e2e_unwired/a/in", "/e2e_unwired/a/out", "/e2e_unwired/b/in", "/e2e_unwired/b/out"]
+WANT_A = "a(hello;level=3)"
+WANT_B = f"b({WANT_A})"
+STARTED, DONE = StepStatus.STARTED, StepStatus.DONE
+
+fails = 0
+
+
+def ok(msg):
+    print(f"ok:   {msg}", flush=True)
+
+
+def fail(msg):
+    global fails
+    fails += 1
+    print(f"FAIL: {msg}", flush=True)
+
+
+def qos(depth):
+    return QoSProfile(
+        reliability=ReliabilityPolicy.RELIABLE,
+        durability=DurabilityPolicy.VOLATILE,
+        history=HistoryPolicy.KEEP_LAST,
+        depth=depth,
+    )
+
+
+def spin_until(node, cond, seconds):
+    end = time.monotonic() + seconds
+    while not cond() and time.monotonic() < end:
+        rclpy.spin_once(node, timeout_sec=0.1)
+    return cond()
+
+
+def node_names(infos):
+    return sorted(i.node_name for i in infos)
+
+
+def main(rid_file):
+    rclpy.init()
+    node = rclpy.create_node("e2e_driver")
+
+    ext = node.create_publisher(String, EXT, qos(10))
+    node.create_timer(0.2, lambda: ext.publish(String(data="hello")))
+
+    seen = {t: [] for t in [A_OUT, B_OUT] + UNWIRED}
+    for topic in seen:
+        node.create_subscription(String, topic, lambda m, t=topic: seen[t].append(m.data), qos(10))
+    log = []
+    node.create_subscription(StepStatus, f"{SCHED}/action_log", log.append, qos(100))
+
+    # 2. Wiring in effect
+    def wired():
+        return (
+            "fake_a" in node_names(node.get_publishers_info_by_topic(A_OUT))
+            and "fake_b" in node_names(node.get_subscriptions_info_by_topic(A_OUT))
+            and "fake_a" in node_names(node.get_subscriptions_info_by_topic(EXT))
+            and "fake_b" in node_names(node.get_publishers_info_by_topic(B_OUT))
+        )
+
+    if spin_until(node, wired, 30):
+        ok("Wiring took effect: a.in <- /e2e_ext/prompt, a.out -> /e2e/chain/a/out -> b.in, b.out -> /e2e/chain/b/out")
+    else:
+        fail("Wiring did not take effect within 30 s (fake nodes not on the announced topics)")
+        for t in [EXT, A_OUT, B_OUT]:
+            print(f"  {t}: pub={node_names(node.get_publishers_info_by_topic(t))} "
+                  f"sub={node_names(node.get_subscriptions_info_by_topic(t))}")
+        return 1
+    spin_until(node, lambda: False, 2)  # discovery settles; fake_a gets "hello"
+
+    # 3. Run
+    client = node.create_client(Run, f"{SCHED}/run")
+    if not client.wait_for_service(timeout_sec=10):
+        fail(f"{SCHED}/run not available")
+        return 1
+    # wait_for_service only sees the request side; let the response side match too.
+    spin_until(node, lambda: False, 0.5)
+    future = client.call_async(Run.Request(pipeline="chain", deadline_ms=0,
+                                           params=[KeyValue(key="level", value="3")]))
+    rclpy.spin_until_future_complete(node, future, timeout_sec=10)
+    res = future.result() if future.done() else None
+    if res is None or not res.accepted or not res.request_id:
+        fail(f"Run chain level=3: want accepted with a request id, got {res}")
+        return 1
+    rid = res.request_id
+    with open(rid_file, "w", encoding="utf-8") as f:
+        f.write(rid + "\n")
+    ok(f"Run accepted, request_id {rid}")
+
+    # 4. checks
+    def mine():
+        return [(m.step, m.state) for m in log if m.request_id == rid]
+
+    spin_until(node, lambda: len(mine()) >= 4, 15)
+    spin_until(node, lambda: False, 1)  # nothing extra arrives
+    want = [("a", STARTED), ("a", DONE), ("b", STARTED), ("b", DONE)]
+    if mine() == want:
+        ok("~/action_log: a STARTED, a DONE, b STARTED, b DONE")
+    else:
+        fail(f"~/action_log for {rid}: want {want}, got {mine()}")
+
+    if WANT_A in seen[A_OUT]:
+        ok(f"a's output on the announced topic {A_OUT}: {WANT_A}")
+    else:
+        fail(f"{A_OUT}: want {WANT_A!r}, got {seen[A_OUT]}")
+    if WANT_B in seen[B_OUT]:
+        ok(f"b processed a's output, on {B_OUT}: {WANT_B}")
+    else:
+        fail(f"{B_OUT}: want {WANT_B!r}, got {seen[B_OUT]}")
+    noisy = {t: v for t, v in seen.items() if t in UNWIRED and v}
+    if noisy:
+        fail(f"data on layers 1-3 topics (Wiring not used): {noisy}")
+    else:
+        ok("nothing on the layers 1-3 topics")
+
+    # D44: the scheduler does not touch data
+    touched = [
+        t for t in [EXT, A_OUT, B_OUT]
+        if "pipeline_scheduler" in node_names(node.get_publishers_info_by_topic(t))
+        + node_names(node.get_subscriptions_info_by_topic(t))
+    ]
+    if touched:
+        fail(f"scheduler publishes or subscribes data topics {touched} (D44)")
+    else:
+        ok("scheduler is on no data topic (D44)")
+
+    node.destroy_node()
+    rclpy.try_shutdown()
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1]))

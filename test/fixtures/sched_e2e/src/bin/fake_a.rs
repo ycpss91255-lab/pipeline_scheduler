@@ -1,0 +1,10 @@
+//! Fake module `fake_a` (step a): `a(<input>;level=<Run.params level>)`.
+
+fn transform(data: &str, params: &[(String, String)]) -> String {
+    let level = params.iter().find(|(k, _)| k == "level").map_or("-", |(_, v)| v.as_str());
+    format!("a({data};level={level})")
+}
+
+fn main() -> std::process::ExitCode {
+    sched_e2e_nodes::main("fake_a", transform)
+}
