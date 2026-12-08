@@ -1,0 +1,18 @@
+[package]
+name = "pipeline_scheduler_step"
+version = "0.1.0"
+edition = "2021"
+# rclrs 0.8's MSRV (same toolchain as the ros_node-rs rust-base image).
+rust-version = "1.85"
+license = "Apache-2.0"
+publish = false
+description = "Integration package for module nodes: StepCommand / StepStatus / Wiring (ROS layer, rclrs) (#2)"
+
+# Own Cargo workspace: building it needs a sourced ROS install (rclrs,
+# ros-env), so it is kept out of the pure-Rust workspace at the repo root
+# and tested by `just test-ros` in the rust-base image.
+[workspace]
+
+[dependencies]
+rclrs = "0.8"
+ros-env = "0.3"
