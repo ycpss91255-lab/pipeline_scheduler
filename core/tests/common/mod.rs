@@ -25,7 +25,22 @@ pub fn status(request_id: &str, step: &str, state: StepState) -> Event {
         request_id: request_id.to_string(),
         step: step.to_string(),
         state,
+        detail: String::new(),
     })
+}
+
+pub fn failed(request_id: &str, step: &str, detail: &str) -> Event {
+    Event::Status(StepStatus {
+        request_id: request_id.to_string(),
+        step: step.to_string(),
+        state: StepState::Failed,
+        detail: detail.to_string(),
+    })
+}
+
+/// Scheduler for a pipeline the test knows is valid.
+pub fn scheduler(pipeline: Pipeline) -> Scheduler {
+    Scheduler::new(pipeline).expect("valid pipeline")
 }
 
 /// a -> b
@@ -62,7 +77,7 @@ pub struct Harness {
 impl Harness {
     pub fn new(pipeline: Pipeline) -> Self {
         Harness {
-            sched: Scheduler::new(pipeline),
+            sched: scheduler(pipeline),
             now: 0,
             scripts: HashMap::new(),
             req_scripts: HashMap::new(),
@@ -195,5 +210,6 @@ pub fn rec(request_id: &str, step: &str, state: StepState, duration_ms: u64) -> 
         step: step.to_string(),
         state,
         duration_ms,
+        detail: String::new(),
     }
 }

@@ -2,11 +2,11 @@
 mod common;
 
 use common::*;
-use pipeline_scheduler_core::{Outcome, Scheduler, StepState};
+use pipeline_scheduler_core::{Outcome, StepState};
 
 #[test]
 fn status_for_unknown_request_is_ignored() {
-    let mut s = Scheduler::new(chain_pipeline());
+    let mut s = scheduler(chain_pipeline());
     for state in [StepState::Started, StepState::Done, StepState::Failed] {
         let out = s.handle(status("nobody", "a", state), 0);
         assert!(out.is_empty(), "{out:?}");
@@ -37,7 +37,7 @@ fn status_after_completion_is_ignored() {
 
 #[test]
 fn tick_with_nothing_running_is_harmless() {
-    let mut s = Scheduler::new(chain_pipeline());
+    let mut s = scheduler(chain_pipeline());
     assert!(s.handle(pipeline_scheduler_core::Event::Tick, 0).is_empty());
     assert!(s.handle(pipeline_scheduler_core::Event::Tick, u64::MAX).is_empty());
 }
