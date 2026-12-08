@@ -178,6 +178,8 @@ WiringEntry[] entries
 | `~/step_status` | topic `StepStatus` | 模組 → 排程器 | reliable、volatile、keep last 100 |
 | `~/wiring` | topic `Wiring` | 排程器 → 模組 | reliable、**transient local**、keep last 1 |
 
+模組 node 以參數 `scheduler.node`（排程器 node 的全名，例 `/vision/pipeline_scheduler`；在部署參數檔給值，程式不寫預設值）找到這些 endpoint：`<scheduler.node>/step_command`、`<scheduler.node>/step_status`、`<scheduler.node>/wiring`。值必須是以 `/` 開頭、結尾不是 `/` 的絕對名稱，否則 node 啟動時報錯並指出參數名稱。
+
 資料 topic 的名稱由排程器依**輸出端**產生：`/<排程器 ns>/<pipeline>/<step>/<port>`（contract crate 的 `wire_topics(config, ns)`）。一個輸出 port 只有一個 topic：同一個輸出接多條 wire 時共用同一個 topic；`[[wire]] topic` 可覆寫，但同一輸出的所有 wire 必須都寫相同的 `topic` 或都不寫，否則是接線錯誤。
 
 ---
@@ -612,6 +614,7 @@ node 的每個 port 的實際 topic 依下列分層決定，**後面的蓋過前
 6. node 收到公告後重建受影響的 publisher／subscriber。
 7. `Wiring` 用 transient local，晚啟動的 node 也會拿到最新一份。
 8. 第 4 層可在 node 的設定中關閉（D46）：參數 `scheduler.wiring.enabled`（bool，在參數檔給值，程式不寫預設值）。
+9. node 以參數 `scheduler.node`（排程器 node 全名）訂閱 `<scheduler.node>/wiring`、`<scheduler.node>/step_command`，發布到 `<scheduler.node>/step_status`（見 1.5）。
 
 範例（排程器 ns 為 `vision`，pipeline `vision_v1`；seg_a 實例只套用 `step: seg_a` 的三筆 entry）：
 
@@ -637,6 +640,7 @@ entries:
 /**:
   ros__parameters:
     scheduler:
+      node: /vision/pipeline_scheduler   # 排程器 node 全名
       step: seg_a                 # 這個 node 是 seg_a
       wiring:
         enabled: true             # 接受第 4 層公告
