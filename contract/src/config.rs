@@ -2,7 +2,7 @@
 
 use serde::Deserialize;
 
-use crate::ParseError;
+use crate::{non_empty, ParseError};
 
 /// Run mode of a pipeline or step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -65,6 +65,7 @@ pub struct PipelineConfig {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RawConfig {
     pipeline: RawPipeline,
     #[serde(default)]
@@ -76,12 +77,14 @@ struct RawConfig {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RawPipeline {
     name: String,
     mode: Mode,
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RawStep {
     name: String,
     module: String,
@@ -91,12 +94,14 @@ struct RawStep {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RawWire {
     from: String,
     to: String,
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RawOutput {
     name: String,
     from: String,
@@ -105,17 +110,22 @@ struct RawOutput {
 impl PipelineConfig {
     pub fn from_toml_str(text: &str) -> Result<Self, ParseError> {
         let raw: RawConfig = toml::from_str(text)?;
+        non_empty(&raw.pipeline.name, "[pipeline].name")?;
         let mode = raw.pipeline.mode;
         let steps = raw
             .step
             .into_iter()
-            .map(|s| Step {
-                name: s.name,
-                module: s.module,
-                mode: s.mode.unwrap_or(mode),
-                after: s.after,
+            .map(|s| {
+                non_empty(&s.name, "[[step]].name")?;
+                non_empty(&s.module, "[[step]].module")?;
+                Ok(Step {
+                    name: s.name,
+                    module: s.module,
+                    mode: s.mode.unwrap_or(mode),
+                    after: s.after,
+                })
             })
-            .collect();
+            .collect::<Result<_, ParseError>>()?;
         let wires = raw
             .wire
             .into_iter()
@@ -130,6 +140,7 @@ impl PipelineConfig {
             .output
             .into_iter()
             .map(|o| {
+                non_empty(&o.name, "[[output]].name")?;
                 Ok(Output {
                     from: Endpoint::parse(&o.from)?,
                     name: o.name,

@@ -431,19 +431,41 @@ from = "depth.geometry"
 
 ### 3.3 錯誤訊息範例
 
-對 3.1 的 config 做錯誤修改時，`check_wiring` 的 `Display` 輸出（以 contract crate 實作為準）：
+以下是對 3.1 的範例做錯誤修改後，contract crate 實際的 `Display` 輸出（以 crate 實作為準）。`wire[i]` 是 `[[wire]]` 在 config.toml 中的順序（從 0 起算）。
+
+`check_wiring`（一次回報全部錯誤）：
 
 ```text
 type mismatch: seg_a.mask (demo_msgs/msg/Mask) -> seg_b.image (demo_msgs/msg/Frame)
-step "seg_a" has no output port "masks"
-step "cmp" has no input port "rigth"
-unknown step "ghost"
+wire[2]: step "seg_a" has no output port "masks"
+wire[3]: step "cmp" has no input port "rigth"
+output "2d": unknown step "nope"
+after of step "cmp": unknown step "ghost"
 step "extra" uses module "missing_mod", which has no module.toml
 input cmp.right is not connected
 input cmp.left is wired more than once
 duplicate step name "seg_a"
 duplicate output name "2d"
+module "seg" declares port "image" more than once on the same side
 cycle between steps: src, seg_a, seg_b, cmp
+```
+
+說明：
+
+- 只要 wire 的 `to` 端是存在的輸入 port，該輸入就算有接；`from` 端錯誤只報一次，不再連帶報「輸入沒接」。
+- 上游步驟的模組找不到時，只報 `uses module ... which has no module.toml`；它的 port 不再檢查，下游輸入也不連帶報錯。
+- 上例 `wire[3]` 寫錯 port 名稱時，`cmp.right` 確實沒有被任何 wire 接到，因此另外報 `input cmp.right is not connected`。
+
+解析錯誤（`from_toml_str`，遇到第一個錯誤就停）：
+
+```text
+invalid TOML: TOML parse error at line 21, column 1
+   |
+21 | afer = ["src"]
+   | ^^^^
+unknown field `afer`, expected one of `name`, `module`, `mode`, `after`
+
+[[step]].name must not be empty
 ```
 
 ---
