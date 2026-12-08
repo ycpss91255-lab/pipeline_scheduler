@@ -68,6 +68,12 @@ impl Scheduler {
         })
     }
 
+    /// Earliest absolute deadline among requests in flight, so the outer layer
+    /// knows when to send the next Tick; None if no request has a deadline.
+    pub fn next_deadline(&self) -> Option<u64> {
+        self.requests.values().filter_map(|r| r.deadline_at).min()
+    }
+
     /// Handle one event at time `now_ms`; returns the actions to perform, in order.
     ///
     /// Deadlines are checked first (D30), so a status arriving at or after its
@@ -108,7 +114,13 @@ impl Scheduler {
                 phases,
             },
         );
-        self.advance(&id, now, out);
+        // A deadline already passed on arrival (e.g. Some(0)) times out at
+        // once: no step is ever commanded.
+        if self.requests[&id].is_expired(now) {
+            self.time_out(id, now, out);
+        } else {
+            self.advance(&id, now, out);
+        }
     }
 
     /// Needed steps start Waiting; the rest are SKIPPED and logged as such.
@@ -155,19 +167,21 @@ impl Scheduler {
                 out.push(Action::log(&st.request_id, &st.step, StepState::Done, elapsed));
                 self.advance(&st.request_id, now, out);
             }
-            // Lead's interim rule (spec gap): the whole request fails at once;
+            // Lead's interim rule (spec gap): a module-reported FAILED or
+            // TIMEOUT (D30, module-managed) fails the whole request at once;
             // downstream steps are neither commanded nor logged.
-            StepState::Failed => {
+            StepState::Failed | StepState::Timeout => {
                 out.push(Action::log_detail(
                     &st.request_id,
                     &st.step,
-                    StepState::Failed,
+                    st.state,
                     elapsed,
                     st.detail,
                 ));
                 self.finish(st.request_id, Outcome::Failed, out);
             }
-            StepState::Started | StepState::Skipped | StepState::Timeout => {}
+            // Duplicate STARTED; SKIPPED is the scheduler's to decide, not a module's.
+            StepState::Started | StepState::Skipped => {}
         }
     }
 
@@ -209,17 +223,22 @@ impl Scheduler {
             .collect();
         expired.sort();
         for id in expired {
-            let req = &self.requests[&id];
-            for s in &self.pipeline.steps {
-                let duration = match req.phases[&s.name] {
-                    Phase::Running { since, .. } => now.saturating_sub(since),
-                    // never commanded
-                    Phase::Waiting => 0,
-                    Phase::Done | Phase::Skipped => continue,
-                };
-                out.push(Action::log(&id, &s.name, StepState::Timeout, duration));
-            }
-            self.finish(id, Outcome::TimedOut, out);
+            self.time_out(id, now, out);
         }
+    }
+
+    /// Log every unsettled step of request `id` as TIMEOUT, then finish it.
+    fn time_out(&mut self, id: String, now: u64, out: &mut Vec<Action>) {
+        let req = &self.requests[&id];
+        for s in &self.pipeline.steps {
+            let duration = match req.phases[&s.name] {
+                Phase::Running { since, .. } => now.saturating_sub(since),
+                // never commanded
+                Phase::Waiting => 0,
+                Phase::Done | Phase::Skipped => continue,
+            };
+            out.push(Action::log(&id, &s.name, StepState::Timeout, duration));
+        }
+        self.finish(id, Outcome::TimedOut, out);
     }
 }
