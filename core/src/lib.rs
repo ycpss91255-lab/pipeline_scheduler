@@ -71,7 +71,7 @@
 //! | reported   | effect |
 //! |------------|--------|
 //! | STARTED    | first one: log STARTED (0 ms), and the step's duration restarts |
-//! | DONE       | log DONE, command newly ready steps; `Completed` once every step is DONE/SKIPPED |
+//! | DONE       | log DONE (with its `detail`), command newly ready steps; `Completed` once every step is DONE/SKIPPED |
 //! | FAILED     | log FAILED with `detail`, skip the rest (below), finish `Failed` |
 //! | TIMEOUT    | module-side timeout (D30): same as FAILED, logged as TIMEOUT |
 //! | SKIPPED    | ignored: skipping is the scheduler's decision |

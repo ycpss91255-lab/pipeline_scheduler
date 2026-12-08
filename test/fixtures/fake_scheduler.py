@@ -229,6 +229,19 @@ def main():
     else:
         fail(name, fmt(got))
 
+    # Some items skipped: DONE with the skipped items in detail (done_with).
+    name = 'StepRequest::done_with -> STARTED, DONE with detail "skipped: x"'
+    f.send('seg_a', 'r-skip|skip:x')
+    f.spin_for(1.0)
+    f.command('r-skip', 'seg_a', StepCommand.ONCE)
+    f.wait(lambda: len(f.status_of('r-skip')) >= 2, 10)
+    got = f.status_of('r-skip')
+    if [STATE.get(s.state) for s in got] == ['STARTED', 'DONE'] \
+            and got[1].detail == 'skipped: x':
+        ok(name)
+    else:
+        fail(name, fmt(got))
+
     # Wrong step: no answer from anyone.
     name = 'ONCE for an unknown step -> no StepStatus'
     f.command('r-wrong', 'seg_x', StepCommand.ONCE)

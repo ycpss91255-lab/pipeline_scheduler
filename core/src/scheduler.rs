@@ -222,7 +222,8 @@ impl Scheduler {
             }
             StepState::Done => {
                 *phase = Phase::Done;
-                out.push(Action::log(&st.request_id, &st.step, StepState::Done, elapsed));
+                // The detail lists what the module skipped (empty when nothing).
+                out.push(Action::log_detail(&st.request_id, &st.step, StepState::Done, elapsed, st.detail));
                 self.advance(&st.request_id, now, out);
             }
             // Decision (a): a module-reported FAILED or TIMEOUT (D30) ends the

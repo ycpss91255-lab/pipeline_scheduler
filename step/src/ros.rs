@@ -12,7 +12,7 @@
 //! step.on_command(move |req: StepRequest| {
 //!     let msg: Arc<Msg> = req.input("in").unwrap();      // called once all inputs are there
 //!     // ... run once, publish with out.publish(..) ...
-//!     req.done();                                        // or req.failed("why")
+//!     req.done();                     // or req.done_with("skipped: x") / req.failed("why")
 //! });
 //! step.on_continuous(
 //!     |run: ContinuousStart| { /* process every input for run.request_id */ },
@@ -336,6 +336,7 @@ impl StepNode {
     /// arrives; if the inputs do not arrive within `StepCommand.timeout_ms`
     /// the package reports FAILED naming the missing ports and the handler
     /// is not called. The node ends the request with [`StepRequest::done`] /
+    /// [`StepRequest::done_with`] /
     /// [`StepRequest::failed`] / [`StepRequest::timeout`], now or later.
     pub fn on_command<F>(&self, handler: F)
     where
@@ -385,7 +386,7 @@ impl<T: Message> OutputPort<T> {
     }
 }
 
-/// One ONCE request for this step. End it with `done`, `failed` or
+/// One ONCE request for this step. End it with `done`, `done_with`, `failed` or
 /// `timeout`; dropping it without one reports FAILED `dropped without result`.
 pub struct StepRequest {
     shared: Weak<Shared>,
@@ -416,6 +417,12 @@ impl StepRequest {
     /// Report DONE.
     pub fn done(mut self) {
         self.finish(Outcome::Done);
+    }
+
+    /// Report DONE with `detail`, e.g. the items skipped when only some
+    /// failed; an empty `detail` is the same as [`StepRequest::done`].
+    pub fn done_with(mut self, detail: &str) {
+        self.finish(Outcome::DoneWith(detail.to_string()));
     }
 
     /// Report FAILED with `reason`.

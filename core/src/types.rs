@@ -33,8 +33,9 @@ pub struct LogRecord {
     pub step: String,
     pub state: StepState,
     pub duration_ms: u64,
-    /// The module's reason for a module-reported FAILED / TIMEOUT, or why the
-    /// scheduler skipped a step after a failure or timeout; otherwise empty.
+    /// The module's reason for a module-reported FAILED / TIMEOUT, the items
+    /// a module skipped in a DONE (if any), or why the scheduler skipped a
+    /// step after a failure or timeout; otherwise empty.
     pub detail: String,
 }
 
@@ -58,7 +59,8 @@ pub struct StepStatus {
     pub request_id: String,
     pub step: String,
     pub state: StepState,
-    /// Why the step failed / timed out (read for FAILED and TIMEOUT only).
+    /// Why the step failed / timed out, or the items skipped in a DONE
+    /// (read for DONE, FAILED and TIMEOUT only).
     pub detail: String,
 }
 

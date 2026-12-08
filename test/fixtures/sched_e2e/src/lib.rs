@@ -19,7 +19,9 @@
 //! module.toml declares the request parameter `delay_out_ms` (fake_a only;
 //! a module reads only the keys it declares) publishes `n` ms after DONE
 //! when the request carries `delay_out_ms=<n>`, so the next step's command
-//! arrives before its input.
+//! arrives before its input. Such a fake also reads the request parameter
+//! `done_detail`: with `done_detail=<text>` it reports DONE with that
+//! detail (`StepRequest::done_with`, some items skipped).
 
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -43,6 +45,9 @@ pub enum Input {
 /// Request parameter: publish the output this many ms after DONE.
 pub const DELAY_PARAM: &str = "delay_out_ms";
 
+/// Request parameter: report DONE with this detail.
+pub const DETAIL_PARAM: &str = "done_detail";
+
 /// The request id of `<request_id>|<payload>` ("" if there is none).
 pub fn request_id_of(data: &str) -> String {
     data.split_once('|').map(|(r, _)| r.to_string()).unwrap_or_default()
@@ -54,7 +59,8 @@ pub fn payload_of(data: &str) -> &str {
 }
 
 /// Run fake module node `name` until it is stopped.
-/// `reads_delay`: the module declares [`DELAY_PARAM`] in `[request_params]`.
+/// `reads_delay`: the module declares [`DELAY_PARAM`] and [`DETAIL_PARAM`]
+/// in `[request_params]`.
 pub fn main(name: &str, input: Input, reads_delay: bool, transform: Transform) -> ExitCode {
     match run(name, input, reads_delay, transform) {
         Ok(()) => ExitCode::SUCCESS,
@@ -120,14 +126,21 @@ fn run(
             .find(|(k, _)| k == DELAY_PARAM)
             .and_then(|(_, v)| v.parse::<u64>().ok())
             .unwrap_or(0);
+        let detail = req
+            .params()
+            .iter()
+            .filter(|_| reads_delay)
+            .find(|(k, _)| k == DETAIL_PARAM)
+            .map(|(_, v)| v.clone())
+            .unwrap_or_default();
         let msg = StringMsg { data: format!("{}|{out}", req.request_id()) };
         if delay == 0 {
             match publisher.publish(msg) {
-                Ok(()) => req.done(),
+                Ok(()) => req.done_with(&detail),
                 Err(e) => req.failed(&format!("output 'out': publish failed: {e}")),
             }
         } else {
-            req.done();
+            req.done_with(&detail);
             let publisher = Arc::clone(&publisher);
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(delay));

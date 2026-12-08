@@ -2,7 +2,7 @@
 //! commands for its own step (`scheduler.step`). The dispatcher keeps one
 //! run per request and returns the `StepStatus`es to publish, so the ROS
 //! layer does no bookkeeping of its own:
-//! - ONCE: STARTED now; DONE / FAILED / TIMEOUT when the node finishes it
+//! - ONCE: STARTED now; DONE (with or without detail) / FAILED / TIMEOUT when the node finishes it
 //!   ([`Dispatcher::finish`]). Several ONCE requests run side by side.
 //! - CONTINUOUS: STARTED under the starting request_id (G6). A new
 //!   CONTINUOUS ends the old run with DONE and restarts under the new id;
@@ -76,6 +76,8 @@ pub enum Action {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     Done,
+    /// DONE with a detail (e.g. the items skipped); empty is the same as `Done`.
+    DoneWith(String),
     Failed(String),
     Timeout(String),
 }
@@ -152,6 +154,7 @@ impl Dispatcher {
         let run = self.once.remove(i);
         Some(match outcome {
             Outcome::Done => run.done(now),
+            Outcome::DoneWith(detail) => run.done_with(now, &detail),
             Outcome::Failed(reason) => run.failed(now, &reason),
             Outcome::Timeout(reason) => run.timeout(now, &reason),
         })

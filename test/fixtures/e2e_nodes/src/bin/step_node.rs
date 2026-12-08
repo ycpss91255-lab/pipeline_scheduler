@@ -4,7 +4,8 @@
 //!   "<request_id>|<payload>") and calls the handler once it is there;
 //!   process it, publish, report DONE. If it does not arrive within
 //!   `StepCommand.timeout_ms` the package reports FAILED. Payload "drop":
-//!   drop the request (test hook).
+//!   drop the request (test hook). Payload "skip:<items>": publish, then
+//!   report DONE with detail "skipped: <items>" (some items skipped).
 //! - CONTINUOUS: process every input as it arrives until stopped (no pairing).
 //! Its ports go through the package, so a Wiring announcement rewires them.
 
@@ -81,10 +82,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 drop(req);
                 return;
             }
+            let skipped = data.strip_prefix("skip:").map(|items| format!("skipped: {items}"));
             match publisher.publish(StringMsg {
                 data: process(&prefix, &data),
             }) {
-                Ok(()) => req.done(),
+                // + Some items skipped: still DONE, listed in the detail.
+                Ok(()) => match skipped {
+                    Some(detail) => req.done_with(&detail),
+                    None => req.done(),
+                },
                 Err(e) => req.failed(&format!("output 'out': publish failed: {e}")),
             }
         });
