@@ -3,13 +3,15 @@
 
 rust_image := "rust:1-bookworm"
 ros_image := "ros:humble"
+# Humble + Rust 1.85 + colcon + rosidl_generator_rs (ros_node-rs shared image)
+ros_rust_image := "ghcr.io/ycpss91255-lab/ros_node-rs:main-rust-base"
 ws := justfile_directory()
 
 default:
     @just --list
 
 # All tests
-test: test-rust test-msgs test-doc test-ci
+test: test-rust test-msgs test-doc test-ci test-ros
 
 # cargo test for the pure-Rust crates (core, contract) inside Docker
 test-rust *args:
@@ -32,3 +34,10 @@ test-doc:
 test-ci:
     docker run --rm -u "$(id -u):$(id -g)" -v "{{ws}}:/work" -w /work \
       {{ros_image}} bash test/ci_gate.sh
+
+# ROS crates (step/): colcon build pipeline_scheduler_msgs, check its Rust bindings, cargo test, inside Docker
+test-ros *args:
+    docker run --rm -u "$(id -u):$(id -g)" -v "{{ws}}:/work" -w /work \
+      -e HOME=/tmp -e ROS_LOG_DIR=/tmp/ros_log \
+      -e CARGO_HOME=/work/.ros_ws/cargo-home \
+      {{ros_rust_image}} bash test/ros_rust.sh {{args}}
