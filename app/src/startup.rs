@@ -79,20 +79,13 @@ pub fn check_startup(configs: &[PipelineConfig], modules: &[ModuleSpec]) -> Star
             .extend(r.warnings.into_iter().map(|warning| StartupWarning { pipeline: pipeline(), warning }));
     }
 
-    let mut names: Vec<&str> = Vec::new();
-    let mut duplicates: Vec<&str> = Vec::new();
-    for config in configs {
-        if names.contains(&config.name.as_str()) {
-            if !duplicates.contains(&config.name.as_str()) {
-                duplicates.push(&config.name);
-            }
-        } else {
-            names.push(&config.name);
-        }
-    }
-    report
-        .errors
-        .extend(duplicates.into_iter().map(|p| StartupError::DuplicatePipeline { pipeline: p.into() }));
+    // once per name, at its second occurrence
+    let duplicates = configs
+        .iter()
+        .enumerate()
+        .filter(|(i, c)| configs[..*i].iter().filter(|earlier| earlier.name == c.name).count() == 1)
+        .map(|(_, c)| StartupError::DuplicatePipeline { pipeline: c.name.clone() });
+    report.errors.extend(duplicates);
 
     // step name -> distinct pipelines using it, in first-use order
     let mut users: Vec<(&str, Vec<String>)> = Vec::new();

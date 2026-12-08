@@ -61,25 +61,29 @@ mod state_name {
     use pipeline_scheduler_core::StepState;
     use serde::{de::Error, Deserialize, Deserializer, Serializer};
 
-    const NAMES: [(StepState, &str); 5] = [
-        (StepState::Started, "STARTED"),
-        (StepState::Done, "DONE"),
-        (StepState::Failed, "FAILED"),
-        (StepState::Timeout, "TIMEOUT"),
-        (StepState::Skipped, "SKIPPED"),
-    ];
+    const STATES: [StepState; 5] =
+        [StepState::Started, StepState::Done, StepState::Failed, StepState::Timeout, StepState::Skipped];
+
+    /// Exhaustive, so a new state cannot be left without a name.
+    fn name(state: StepState) -> &'static str {
+        match state {
+            StepState::Started => "STARTED",
+            StepState::Done => "DONE",
+            StepState::Failed => "FAILED",
+            StepState::Timeout => "TIMEOUT",
+            StepState::Skipped => "SKIPPED",
+        }
+    }
 
     pub fn serialize<S: Serializer>(state: &StepState, s: S) -> Result<S::Ok, S::Error> {
-        let name = NAMES.iter().find(|(st, _)| st == state).map(|(_, n)| *n).expect("every state has a name");
-        s.serialize_str(name)
+        s.serialize_str(name(*state))
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<StepState, D::Error> {
         let text = String::deserialize(d)?;
-        NAMES
-            .iter()
-            .find(|(_, n)| *n == text)
-            .map(|(st, _)| *st)
+        STATES
+            .into_iter()
+            .find(|st| name(*st) == text)
             .ok_or_else(|| D::Error::custom(format!("unknown state {text:?}")))
     }
 }
