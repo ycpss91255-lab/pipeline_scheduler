@@ -1,8 +1,9 @@
-//! scheduler config.toml: pipeline header, steps, wires and outputs.
+//! scheduler config.toml: pipeline header, module paths, steps, external
+//! inputs, wires and outputs.
 
 use serde::Deserialize;
 
-use crate::{non_empty, ParseError};
+use crate::{msg_type, non_empty, ParseError};
 
 /// Run mode of a pipeline or step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -38,12 +39,25 @@ pub struct Step {
     pub module: String,
     pub mode: Mode,
     pub after: Vec<String>,
+    /// Per-step time limit (ms); `None` uses only the pipeline's.
+    pub timeout_ms: Option<u32>,
 }
 
 /// One `[[wire]]`: an output port feeding an input port.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Wire {
     pub from: Endpoint,
+    pub to: Endpoint,
+    /// Topic override (G2); `None` means the generated name.
+    pub topic: Option<String>,
+}
+
+/// One `[[input]]`: a topic from outside the pipeline feeding an input port (G1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Input {
+    pub name: String,
+    pub topic: String,
+    pub ty: String,
     pub to: Endpoint,
 }
 
@@ -59,7 +73,12 @@ pub struct Output {
 pub struct PipelineConfig {
     pub name: String,
     pub mode: Mode,
+    /// Default request time limit (ms), used when `Run.deadline_ms` is 0 (G5).
+    pub timeout_ms: u32,
+    /// `[modules] paths`: where the module.toml files are (G13); may be empty.
+    pub module_paths: Vec<String>,
     pub steps: Vec<Step>,
+    pub inputs: Vec<Input>,
     pub wires: Vec<Wire>,
     pub outputs: Vec<Output>,
 }
@@ -68,8 +87,11 @@ pub struct PipelineConfig {
 #[serde(deny_unknown_fields)]
 struct RawConfig {
     pipeline: RawPipeline,
+    modules: Option<RawModules>,
     #[serde(default)]
     step: Vec<RawStep>,
+    #[serde(default)]
+    input: Vec<RawInput>,
     #[serde(default)]
     wire: Vec<RawWire>,
     #[serde(default)]
@@ -81,6 +103,24 @@ struct RawConfig {
 struct RawPipeline {
     name: String,
     mode: Mode,
+    timeout_ms: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawModules {
+    #[serde(default)]
+    paths: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawInput {
+    name: String,
+    topic: String,
+    #[serde(rename = "type")]
+    ty: String,
+    to: String,
 }
 
 #[derive(Deserialize)]
@@ -91,6 +131,7 @@ struct RawStep {
     mode: Option<Mode>,
     #[serde(default)]
     after: Vec<String>,
+    timeout_ms: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -98,6 +139,7 @@ struct RawStep {
 struct RawWire {
     from: String,
     to: String,
+    topic: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -123,6 +165,7 @@ impl PipelineConfig {
                     module: s.module,
                     mode: s.mode.unwrap_or(mode),
                     after: s.after,
+                    timeout_ms: s.timeout_ms,
                 })
             })
             .collect::<Result<_, ParseError>>()?;
@@ -130,9 +173,28 @@ impl PipelineConfig {
             .wire
             .into_iter()
             .map(|w| {
+                if let Some(topic) = &w.topic {
+                    non_empty(topic, "[[wire]].topic")?;
+                }
                 Ok(Wire {
                     from: Endpoint::parse(&w.from)?,
                     to: Endpoint::parse(&w.to)?,
+                    topic: w.topic,
+                })
+            })
+            .collect::<Result<_, ParseError>>()?;
+        let inputs = raw
+            .input
+            .into_iter()
+            .map(|i| {
+                non_empty(&i.name, "[[input]].name")?;
+                non_empty(&i.topic, "[[input]].topic")?;
+                msg_type(&i.ty)?;
+                Ok(Input {
+                    to: Endpoint::parse(&i.to)?,
+                    name: i.name,
+                    topic: i.topic,
+                    ty: i.ty,
                 })
             })
             .collect::<Result<_, ParseError>>()?;
@@ -150,7 +212,10 @@ impl PipelineConfig {
         Ok(Self {
             name: raw.pipeline.name,
             mode,
+            timeout_ms: raw.pipeline.timeout_ms,
+            module_paths: raw.modules.map(|m| m.paths).unwrap_or_default(),
             steps,
+            inputs,
             wires,
             outputs,
         })

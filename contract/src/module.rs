@@ -1,8 +1,9 @@
-//! module.toml: a module's name and its typed input/output ports.
+//! module.toml: a module's name, its typed input/output ports and the
+//! request parameters it reads.
 
 use serde::Deserialize;
 
-use crate::{non_empty, ParseError};
+use crate::{msg_type, non_empty, ParseError};
 
 /// One typed port of a module.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -19,6 +20,8 @@ pub struct ModuleSpec {
     pub name: String,
     pub inputs: Vec<Port>,
     pub outputs: Vec<Port>,
+    /// `Run.params` keys this module reads (`[request_params] keys`).
+    pub request_params: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -29,6 +32,14 @@ struct RawModuleToml {
     inputs: Vec<Port>,
     #[serde(default)]
     outputs: Vec<Port>,
+    request_params: Option<RawRequestParams>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawRequestParams {
+    #[serde(default)]
+    keys: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -49,12 +60,21 @@ impl ModuleSpec {
             for p in ports {
                 non_empty(&p.port, port_key)?;
                 non_empty(&p.ty, type_key)?;
+                msg_type(&p.ty)?;
             }
+        }
+        if let Some(p) = raw.inputs.iter().find(|i| raw.outputs.iter().any(|o| o.port == i.port)) {
+            return Err(ParseError::SharedPortName(p.port.clone()));
+        }
+        let request_params = raw.request_params.map(|r| r.keys).unwrap_or_default();
+        for key in &request_params {
+            non_empty(key, "[request_params].keys")?;
         }
         Ok(Self {
             name: raw.module.name,
             inputs: raw.inputs,
             outputs: raw.outputs,
+            request_params,
         })
     }
 }

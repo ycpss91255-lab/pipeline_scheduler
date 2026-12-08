@@ -2,11 +2,15 @@
 
 mod config;
 mod module;
+mod params;
+mod topics;
 mod wiring;
 
-pub use config::{Endpoint, Mode, Output, PipelineConfig, Step, Wire};
+pub use config::{Endpoint, Input, Mode, Output, PipelineConfig, Step, Wire};
 pub use module::{ModuleSpec, Port};
-pub use wiring::{check_wiring, Ref, WiringError};
+pub use params::{check_request_params, RequestParamError};
+pub use topics::{wire_topics, wiring_table, WiringEntry};
+pub use wiring::{check_pipeline, check_wiring, PipelineReport, Ref, WiringError, WiringWarning};
 
 /// Error while parsing a module.toml or config.toml.
 #[derive(Debug, thiserror::Error)]
@@ -17,6 +21,10 @@ pub enum ParseError {
     Endpoint(String),
     #[error("{0} must not be empty")]
     EmptyName(&'static str),
+    #[error("invalid message type {0:?}: expected \"<pkg>/msg/<Type>\"")]
+    MsgType(String),
+    #[error("port {0:?} is declared as both an input and an output")]
+    SharedPortName(String),
 }
 
 /// `Err(EmptyName(what))` if `value` is empty.
@@ -25,5 +33,13 @@ pub(crate) fn non_empty(value: &str, what: &'static str) -> Result<(), ParseErro
         Err(ParseError::EmptyName(what))
     } else {
         Ok(())
+    }
+}
+
+/// `Err(MsgType)` unless `ty` is `<pkg>/msg/<Type>` with non-empty parts (G16).
+pub(crate) fn msg_type(ty: &str) -> Result<(), ParseError> {
+    match ty.split('/').collect::<Vec<_>>()[..] {
+        [pkg, "msg", name] if !pkg.is_empty() && !name.is_empty() => Ok(()),
+        _ => Err(ParseError::MsgType(ty.into())),
     }
 }

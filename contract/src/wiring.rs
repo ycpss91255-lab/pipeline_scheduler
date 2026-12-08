@@ -11,11 +11,17 @@
 //! - Duplicate port names on one side of a module report `DuplicatePort`.
 //! - `wire` and `after` are both ordering edges; each strongly connected component
 //!   with a cycle reports one `Cycle`.
+//! - An `[[input]]` (G1) connects its target input like a wire; wires are checked
+//!   first, so an input also fed by a wire reports `DuplicateInput` once.
+//! - A wire from an `on_request` step into a `realtime` step is an error (G15);
+//!   the other direction is allowed. Reported once per step pair.
+//! - A step that no `[[output]]` depends on (through wires or `after`) is a
+//!   warning, not an error (G14); see [`check_pipeline`].
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
-use crate::{Endpoint, ModuleSpec, PipelineConfig, Port};
+use crate::{Endpoint, Mode, ModuleSpec, PipelineConfig, Port};
 
 /// Where a step or port was referenced in config.toml.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,6 +32,8 @@ pub enum Ref {
     Output { name: String },
     /// The `after` list of this step.
     After { step: String },
+    /// `[[input]]` with this name.
+    Input { name: String },
 }
 
 impl fmt::Display for Ref {
@@ -34,6 +42,7 @@ impl fmt::Display for Ref {
             Ref::Wire { index } => write!(f, "wire[{index}]"),
             Ref::Output { name } => write!(f, "output {name:?}"),
             Ref::After { step } => write!(f, "after of step {step:?}"),
+            Ref::Input { name } => write!(f, "input {name:?}"),
         }
     }
 }
@@ -49,6 +58,16 @@ pub enum WiringError {
         to_port: String,
         to_type: String,
     },
+    #[error("input {input:?} ({input_type}) -> {to_step}.{to_port} ({to_type}): type mismatch")]
+    InputTypeMismatch {
+        input: String,
+        input_type: String,
+        to_step: String,
+        to_port: String,
+        to_type: String,
+    },
+    #[error("on_request step {from_step:?} feeds realtime step {to_step:?}")]
+    OnRequestFeedsRealtime { from_step: String, to_step: String },
     #[error("{at}: step {step:?} has no output port {port:?}")]
     UnknownOutputPort { step: String, port: String, at: Ref },
     #[error("{at}: step {step:?} has no input port {port:?}")]
@@ -71,12 +90,36 @@ pub enum WiringError {
     DuplicatePort { module: String, port: String },
 }
 
+/// A finding that does not make the config invalid.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum WiringWarning {
+    #[error("step {step:?} is not upstream of any output")]
+    UnusedStep { step: String },
+}
+
+/// Result of [`check_pipeline`]: every error and every warning.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PipelineReport {
+    pub errors: Vec<WiringError>,
+    pub warnings: Vec<WiringWarning>,
+}
+
+/// [`check_wiring`] plus warnings (G14: steps no output depends on).
+pub fn check_pipeline(config: &PipelineConfig, modules: &[ModuleSpec]) -> PipelineReport {
+    PipelineReport {
+        errors: check_wiring(config, modules).err().unwrap_or_default(),
+        warnings: unused_steps(config),
+    }
+}
+
 /// Check `config` against the given module specs; reports every error found.
 pub fn check_wiring(config: &PipelineConfig, modules: &[ModuleSpec]) -> Result<(), Vec<WiringError>> {
     let mut errs = Vec::new();
     check_module_ports(modules, &mut errs);
     let steps = StepTable::build(config, modules, &mut errs);
-    let wired = check_wires(config, &steps, &mut errs);
+    let mut wired = check_wires(config, &steps, &mut errs);
+    check_inputs(config, &steps, &mut wired, &mut errs);
+    check_modes(config, &mut errs);
     check_outputs(config, &steps, &mut errs);
     check_after(config, &steps, &mut errs);
     check_unconnected_inputs(&steps, &wired, &mut errs);
@@ -201,6 +244,85 @@ fn check_wires<'c>(
         }
     }
     wired
+}
+
+/// Check each `[[input]]`'s target and type; adds the targets to `wired`.
+fn check_inputs<'c>(
+    config: &'c PipelineConfig,
+    steps: &StepTable,
+    wired: &mut HashSet<(&'c str, &'c str)>,
+    errs: &mut Vec<WiringError>,
+) {
+    for input in &config.inputs {
+        let at = Ref::Input { name: input.name.clone() };
+        let Some(to) = steps.resolve(&input.to, Direction::Input, at, errs) else {
+            continue;
+        };
+        if !wired.insert((input.to.step.as_str(), input.to.port.as_str())) {
+            errs.push(WiringError::DuplicateInput {
+                step: input.to.step.clone(),
+                port: input.to.port.clone(),
+            });
+        }
+        if input.ty != to.ty {
+            errs.push(WiringError::InputTypeMismatch {
+                input: input.name.clone(),
+                input_type: input.ty.clone(),
+                to_step: input.to.step.clone(),
+                to_port: input.to.port.clone(),
+                to_type: to.ty.clone(),
+            });
+        }
+    }
+}
+
+/// G15: no wire from an `on_request` step into a `realtime` step.
+fn check_modes(config: &PipelineConfig, errs: &mut Vec<WiringError>) {
+    let mut mode: HashMap<&str, Mode> = HashMap::new();
+    for step in &config.steps {
+        mode.entry(&step.name).or_insert(step.mode);
+    }
+    let mut reported = HashSet::new();
+    for wire in &config.wires {
+        let (from, to) = (wire.from.step.as_str(), wire.to.step.as_str());
+        if mode.get(from) == Some(&Mode::OnRequest)
+            && mode.get(to) == Some(&Mode::Realtime)
+            && reported.insert((from, to))
+        {
+            errs.push(WiringError::OnRequestFeedsRealtime {
+                from_step: from.into(),
+                to_step: to.into(),
+            });
+        }
+    }
+}
+
+/// G14: steps (config order, each once) that no `[[output]]` depends on via
+/// wires or `after`.
+fn unused_steps(config: &PipelineConfig) -> Vec<WiringWarning> {
+    let mut pred: HashMap<&str, Vec<&str>> = HashMap::new();
+    for w in &config.wires {
+        pred.entry(&w.to.step).or_default().push(&w.from.step);
+    }
+    for s in &config.steps {
+        for dep in &s.after {
+            pred.entry(&s.name).or_default().push(dep);
+        }
+    }
+    let mut used = HashSet::new();
+    let mut stack: Vec<&str> = config.outputs.iter().map(|o| o.from.step.as_str()).collect();
+    while let Some(n) = stack.pop() {
+        if used.insert(n) {
+            stack.extend(pred.get(n).into_iter().flatten().copied());
+        }
+    }
+    let mut seen = HashSet::new();
+    config
+        .steps
+        .iter()
+        .filter(|s| seen.insert(s.name.as_str()) && !used.contains(s.name.as_str()))
+        .map(|s| WiringWarning::UnusedStep { step: s.name.clone() })
+        .collect()
 }
 
 fn check_outputs(config: &PipelineConfig, steps: &StepTable, errs: &mut Vec<WiringError>) {
