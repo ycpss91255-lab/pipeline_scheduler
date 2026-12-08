@@ -1,0 +1,29 @@
+# Interim CI gate (parallel mode): runs every test via `just test`, which runs
+# everything in Docker. To be replaced by the ros_node-rs template CI
+# (ros_node-rs#1) once it lands.
+name: gate
+
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gate-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  gate:
+    name: gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just
+      - name: just test
+        run: just test

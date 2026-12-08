@@ -1,0 +1,9 @@
+# 暫定：欄位待 pipeline_scheduler#2 的 request/prompt 流程討論（S3）定案
+# Run a pipeline once and collect the named outputs.
+string pipeline
+string[] outputs
+uint32 deadline_ms
+---
+string request_id
+bool accepted
+string reason
