@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # ROS test environment (issue #2, 第二刀 A): build pipeline_scheduler_msgs
 # with colcon, source it, check its Rust bindings with a consumer crate,
-# then run cargo test of the ROS crates (step/, its own Cargo workspace).
+# then run cargo test of the ROS crates (step/, its own Cargo workspace)
+# and the scheduler node integration test (test/scheduler_node.sh).
 # Runs INSIDE the ros_node-rs rust-base image (see `just test-ros`),
 # cwd = repo root. Everything is written under .ros_ws/ (gitignored).
 # Extra arguments are passed to `cargo test` of step/.
@@ -72,6 +73,13 @@ if [[ -f step/Cargo.toml ]]; then
   fi
 else
   fail "step/Cargo.toml missing (crate pipeline_scheduler_step)"
+fi
+
+# Scheduler node (ros/, issue #1): build and integration test.
+if bash test/scheduler_node.sh; then
+  pass "scheduler node (ros/)"
+else
+  fail "scheduler node (ros/)"
 fi
 
 if (( fails > 0 )); then

@@ -1,0 +1,16 @@
+# Invalid: b.in is not connected, and the output names an unknown step.
+[pipeline]
+name = "broken"
+mode = "on_request"
+timeout_ms = 1000
+
+[modules]
+paths = ["modules/fake_sink"]
+
+[[step]]
+name = "b"
+module = "fake_sink"
+
+[[output]]
+name = "out"
+from = "ghost.out"

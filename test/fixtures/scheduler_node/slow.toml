@@ -1,0 +1,24 @@
+# s1 -> s2; no module answers s1, so the request times out.
+[pipeline]
+name = "slow"
+mode = "on_request"
+timeout_ms = 1000
+
+[modules]
+paths = ["modules/fake_src", "modules/fake_sink"]
+
+[[step]]
+name = "s1"
+module = "fake_src"
+
+[[step]]
+name = "s2"
+module = "fake_sink"
+
+[[wire]]
+from = "s1.out"
+to = "s2.in"
+
+[[output]]
+name = "out"
+from = "s2.out"
