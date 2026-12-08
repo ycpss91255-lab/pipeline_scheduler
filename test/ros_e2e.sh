@@ -27,7 +27,7 @@ pass "e2e fixture nodes build"
 
 # --- missing parameters: the node does not start and names the parameter ---
 # param file for /e2e/step_node without one scheduler.* key
-write_params() {  # $1 = key to leave out (step|node|enabled)
+write_params() {  # $1 = key to leave out (step|node|enabled|buffer)
   {
     echo "/e2e/step_node:"
     echo "  ros__parameters:"
@@ -35,15 +35,17 @@ write_params() {  # $1 = key to leave out (step|node|enabled)
     [[ $1 == step ]] || echo "      step: seg_a"
     [[ $1 == node ]] || echo "      node: /e2e/pipeline_scheduler"
     [[ $1 == enabled ]] || { echo "      wiring:"; echo "        enabled: true"; }
+    [[ $1 == buffer ]] || echo "      input_buffer: 8"
     echo "    topics: {input: {in: /e2e/m/in}, output: {out: /e2e/m/out}}"
     echo "    processing: {prefix: 'p: '}"
   } >"$OUT/missing_$1.yaml"
 }
-for key in step node enabled; do
+for key in step node enabled buffer; do
   case $key in
     step) param=scheduler.step ;;
     node) param=scheduler.node ;;
     enabled) param=scheduler.wiring.enabled ;;
+    buffer) param=scheduler.input_buffer ;;
   esac
   write_params "$key"
   timeout --kill-after=5s 20s "$BIN/step_node" --ros-args -r __ns:=/e2e \

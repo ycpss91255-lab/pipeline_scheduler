@@ -142,6 +142,9 @@ expect_field msg/StepCommand all mode uint8
 expect_consts msg/StepCommand uint8 ONCE CONTINUOUS STOP
 expect_field msg/StepCommand all params \
   "diagnostic_msgs/KeyValue[]" "diagnostic_msgs/msg/KeyValue[]"
+# Time this step may take (min of step timeout and request remaining time);
+# a ONCE waits for its paired inputs at most this long.
+expect_field msg/StepCommand all timeout_ms uint32
 expect_not_provisional msg/StepCommand.msg
 
 # --- srv/Run ----------------------------------------------------------------

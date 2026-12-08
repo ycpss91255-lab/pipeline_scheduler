@@ -6,6 +6,7 @@
       node: /e2e/pipeline_scheduler
       wiring:
         enabled: true
+      input_buffer: 8
     topics:
       input:
         in: /e2e/seg_a/in
@@ -21,6 +22,7 @@
       node: /e2e/pipeline_scheduler
       wiring:
         enabled: false
+      input_buffer: 8
     topics:
       input:
         in: /e2e/seg_b/in
@@ -36,3 +38,4 @@
       node: /e2e/pipeline_scheduler
       wiring:
         enabled: true
+      input_buffer: 8

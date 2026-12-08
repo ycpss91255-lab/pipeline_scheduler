@@ -35,6 +35,7 @@ fn cmd(request_id: &str, step: &str, mode: u8, params: Vec<(String, String)>) ->
         step: step.to_string(),
         mode,
         params,
+        timeout_ms: 1000,
     }
 }
 
@@ -274,4 +275,20 @@ fn continuous_again_restarts_under_the_new_request_id() {
     // The duration of the restarted run counts from the restart.
     let h = d.on_command(cmd("r-9", "seg_a", 3, vec![]), T0 + ms(150));
     assert_eq!(h.statuses, vec![status("r-9", State::Done, "", 50, T0 + ms(150))]);
+}
+
+// --- input pairing (coordinator decision on #2) --------------------------------
+// StepCommand.timeout_ms is how long this step may take (min of the step
+// timeout and the request's remaining time); a ONCE waits for its inputs
+// at most that long (see tests/inputs.rs). CONTINUOUS does not wait for
+// pairing: it starts at once and the node processes inputs as they come.
+
+#[test]
+fn continuous_does_not_wait_for_inputs() {
+    let mut d = Dispatcher::new("seg_a");
+    let mut c = cmd("r-7", "seg_a", 2, vec![]);
+    c.timeout_ms = 0;
+    let h = d.on_command(c, T0);
+    assert!(matches!(h.action, Action::StartContinuous { ref request_id, .. } if request_id == "r-7"));
+    assert_eq!(h.statuses, vec![status("r-7", State::Started, "", 0, T0)]);
 }

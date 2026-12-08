@@ -1,7 +1,7 @@
 // ROS test environment check (issue #2, 第二刀): the Rust bindings that
 // rosidl_generator_rs generates for pipeline_scheduler_msgs compile and
 // expose the fields the integration package needs (StepCommand.params,
-// WiringEntry.step, StepStatus.stamp).
+// WiringEntry.step, StepStatus.stamp, StepCommand.timeout_ms).
 use ros_env::diagnostic_msgs::msg::KeyValue;
 use ros_env::pipeline_scheduler_msgs::msg::{StepCommand, StepStatus, Wiring, WiringEntry};
 
@@ -10,6 +10,7 @@ fn main() {
     cmd.request_id = "r-000042".to_string();
     cmd.step = "seg_a".to_string();
     cmd.mode = StepCommand::ONCE;
+    cmd.timeout_ms = 1500;
     cmd.params.push(KeyValue {
         key: "storage_level".to_string(),
         value: "2".to_string(),
@@ -33,8 +34,8 @@ fn main() {
     let p = &cmd.params[0];
     let e = &wiring.entries[0];
     println!(
-        "cmd={}/{}/{} param={}={} entry={}.{}->{} status={}/{}/{}ms/{}",
-        cmd.request_id, cmd.step, cmd.mode, p.key, p.value,
+        "cmd={}/{}/{}/{}ms param={}={} entry={}.{}->{} status={}/{}/{}ms/{}",
+        cmd.request_id, cmd.step, cmd.mode, cmd.timeout_ms, p.key, p.value,
         e.step, e.port, e.topic,
         status.state, status.detail, status.duration_ms, status.stamp.sec
     );
