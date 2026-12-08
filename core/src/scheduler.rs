@@ -2,16 +2,16 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use crate::pipeline::{Pipeline, StepDef};
-use crate::types::{Action, Event, Mode, Outcome, RunRequest, StepState, StepStatus};
+use crate::pipeline::{Pipeline, PipelineError, StepDef};
+use crate::types::{Action, Event, LogRecord, Mode, Outcome, RunRequest, StepState, StepStatus};
 
 /// Where one step of one request is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
     /// Needed but waiting for predecessors.
     Waiting,
-    /// Commanded; `since` = command time, reset on STARTED.
-    Running { since: u64 },
+    /// Commanded; `since` = command time, reset on the first STARTED.
+    Running { since: u64, started: bool },
     Done,
     Skipped,
 }
@@ -58,25 +58,27 @@ pub struct Scheduler {
 }
 
 impl Scheduler {
-    pub fn new(pipeline: Pipeline) -> Self {
-        Scheduler {
+    /// Build a scheduler; an invalid pipeline is refused with every error found.
+    pub fn new(pipeline: Pipeline) -> Result<Self, Vec<PipelineError>> {
+        pipeline.validate()?;
+        Ok(Scheduler {
             pipeline,
             requests: HashMap::new(),
-        }
+        })
     }
 
     /// Handle one event at time `now_ms`; returns the actions to perform, in order.
     ///
-    /// The event is applied first, then deadlines are checked, so a DONE
-    /// arriving exactly at the deadline still counts.
+    /// Deadlines are checked first (D30), so a status arriving at or after its
+    /// request's deadline is ignored and the request times out instead.
     pub fn handle(&mut self, event: Event, now_ms: u64) -> Vec<Action> {
         let mut out = Vec::new();
+        self.expire(now_ms, &mut out);
         match event {
             Event::Run(req) => self.on_run(req, now_ms, &mut out),
             Event::Status(st) => self.on_status(st, now_ms, &mut out),
             Event::Tick => {}
         }
-        self.expire(now_ms, &mut out);
         out
     }
 
@@ -138,21 +140,37 @@ impl Scheduler {
         else {
             return;
         };
-        let Phase::Running { since } = *phase else {
+        let Phase::Running { since, started } = *phase else {
             return;
         };
+        let elapsed = now.saturating_sub(since);
         match st.state {
-            StepState::Started => {
-                *phase = Phase::Running { since: now };
+            StepState::Started if !started => {
+                *phase = Phase::Running { since: now, started: true };
                 out.push(Action::log(&st.request_id, &st.step, StepState::Started, 0));
             }
             StepState::Done => {
                 *phase = Phase::Done;
-                out.push(Action::log(&st.request_id, &st.step, StepState::Done, now - since));
+                out.push(Action::log(&st.request_id, &st.step, StepState::Done, elapsed));
                 self.advance(&st.request_id, now, out);
             }
-            // FAILED handling is not specified yet (see report to lead).
-            StepState::Failed | StepState::Skipped | StepState::Timeout => {}
+            // Lead's interim rule (spec gap): the whole request fails at once;
+            // downstream steps are neither commanded nor logged.
+            StepState::Failed => {
+                self.requests.remove(&st.request_id);
+                out.push(Action::Log(LogRecord {
+                    request_id: st.request_id.clone(),
+                    step: st.step,
+                    state: StepState::Failed,
+                    duration_ms: elapsed,
+                    detail: st.detail,
+                }));
+                out.push(Action::Finished {
+                    request_id: st.request_id,
+                    outcome: Outcome::Failed,
+                });
+            }
+            StepState::Started | StepState::Skipped | StepState::Timeout => {}
         }
     }
 
@@ -164,7 +182,7 @@ impl Scheduler {
         };
         for s in &self.pipeline.steps {
             if req.phases[&s.name] == Phase::Waiting && req.deps_settled(s) {
-                req.phases.insert(s.name.clone(), Phase::Running { since: now });
+                req.phases.insert(s.name.clone(), Phase::Running { since: now, started: false });
                 out.push(Action::Command {
                     request_id: id.to_string(),
                     step: s.name.clone(),
@@ -195,7 +213,7 @@ impl Scheduler {
             let req = self.requests.remove(&id).expect("listed as expired");
             for s in &self.pipeline.steps {
                 let duration = match req.phases[&s.name] {
-                    Phase::Running { since } => now - since,
+                    Phase::Running { since, .. } => now.saturating_sub(since),
                     Phase::Waiting => 0,
                     Phase::Done | Phase::Skipped => continue,
                 };

@@ -1,6 +1,7 @@
 //! Static pipeline definition.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 
 #[derive(Debug, Clone)]
 pub(crate) struct StepDef {
@@ -8,6 +9,35 @@ pub(crate) struct StepDef {
     /// Predecessors: every one must be DONE (or SKIPPED) before this step runs.
     pub(crate) deps: Vec<String>,
 }
+
+/// Why a pipeline definition is invalid. Every error names the step(s) involved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PipelineError {
+    DuplicateStep { step: String },
+    UnknownDependency { step: String, dependency: String },
+    UnknownOutputStep { output: String, step: String },
+    /// The steps on one dependency cycle (sorted).
+    Cycle { steps: Vec<String> },
+}
+
+impl fmt::Display for PipelineError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            PipelineError::DuplicateStep { step } => write!(f, "step '{step}' is defined more than once"),
+            PipelineError::UnknownDependency { step, dependency } => {
+                write!(f, "step '{step}' depends on unknown step '{dependency}'")
+            }
+            PipelineError::UnknownOutputStep { output, step } => {
+                write!(f, "output '{output}' is produced by unknown step '{step}'")
+            }
+            PipelineError::Cycle { steps } => {
+                write!(f, "dependency cycle through steps {}", steps.join(", "))
+            }
+        }
+    }
+}
+
+impl std::error::Error for PipelineError {}
 
 /// Steps (in declaration order) with their predecessors, and named outputs
 /// mapped to the step producing them.
@@ -35,6 +65,73 @@ impl Pipeline {
     pub fn output(mut self, name: &str, step: &str) -> Self {
         self.outputs.insert(name.to_string(), step.to_string());
         self
+    }
+
+    /// Every problem with the definition, or Ok if it is a valid DAG.
+    pub(crate) fn validate(&self) -> Result<(), Vec<PipelineError>> {
+        let mut errors = Vec::new();
+        let mut names = BTreeSet::new();
+        let mut reported = BTreeSet::new();
+        for s in &self.steps {
+            if !names.insert(s.name.as_str()) && reported.insert(s.name.as_str()) {
+                errors.push(PipelineError::DuplicateStep { step: s.name.clone() });
+            }
+        }
+        for s in &self.steps {
+            for d in &s.deps {
+                if !names.contains(d.as_str()) {
+                    errors.push(PipelineError::UnknownDependency {
+                        step: s.name.clone(),
+                        dependency: d.clone(),
+                    });
+                }
+            }
+        }
+        for (output, step) in &self.outputs {
+            if !names.contains(step.as_str()) {
+                errors.push(PipelineError::UnknownOutputStep {
+                    output: output.clone(),
+                    step: step.clone(),
+                });
+            }
+        }
+        errors.extend(self.cycles().into_iter().map(|steps| PipelineError::Cycle { steps }));
+        if errors.is_empty() { Ok(()) } else { Err(errors) }
+    }
+
+    /// Groups of steps that lie on a common dependency cycle, each sorted.
+    fn cycles(&self) -> Vec<Vec<String>> {
+        let mut graph: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        for s in &self.steps {
+            graph.entry(s.name.as_str()).or_default().extend(s.deps.iter().map(String::as_str));
+        }
+        // steps reachable from `start` through one or more dependency edges
+        let reach = |start: &str| {
+            let mut seen = BTreeSet::new();
+            let mut stack: Vec<&str> = graph.get(start).into_iter().flatten().copied().collect();
+            while let Some(n) = stack.pop() {
+                if seen.insert(n) {
+                    stack.extend(graph.get(n).into_iter().flatten().copied());
+                }
+            }
+            seen
+        };
+        let reaches: BTreeMap<&str, BTreeSet<&str>> = graph.keys().map(|&n| (n, reach(n))).collect();
+        let mut grouped = BTreeSet::new();
+        let mut cycles = Vec::new();
+        for (&n, r) in &reaches {
+            if !r.contains(n) || grouped.contains(n) {
+                continue;
+            }
+            let group: Vec<String> = r
+                .iter()
+                .filter(|&&m| reaches[m].contains(n))
+                .map(|m| m.to_string())
+                .collect();
+            grouped.extend(r.iter().copied().filter(|&m| reaches[m].contains(n)));
+            cycles.push(group);
+        }
+        cycles
     }
 
     fn deps_of(&self, step: &str) -> &[String] {

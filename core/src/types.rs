@@ -21,6 +21,8 @@ pub enum StepState {
 pub enum Outcome {
     Completed,
     TimedOut,
+    /// A step reported FAILED; downstream steps are not commanded.
+    Failed,
 }
 
 /// One action-log entry.
@@ -30,6 +32,8 @@ pub struct LogRecord {
     pub step: String,
     pub state: StepState,
     pub duration_ms: u64,
+    /// Why the step failed; empty unless FAILED.
+    pub detail: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,6 +51,8 @@ pub struct StepStatus {
     pub request_id: String,
     pub step: String,
     pub state: StepState,
+    /// Why the step failed; empty unless FAILED.
+    pub detail: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,6 +79,7 @@ impl Action {
             step: step.to_string(),
             state,
             duration_ms,
+            detail: String::new(),
         })
     }
 }
