@@ -15,6 +15,8 @@
 //!   first, so an input also fed by a wire reports `DuplicateInput` once.
 //! - A wire from an `on_request` step into a `realtime` step is an error (G15);
 //!   the other direction is allowed. Reported once per step pair.
+//! - One output port has one topic: all wires from it must carry the same
+//!   `topic` override, or none (`ConflictingTopics`, once per port).
 //! - A step that no `[[output]]` depends on (through wires or `after`) is a
 //!   warning, not an error (G14); see [`check_pipeline`].
 
@@ -66,6 +68,13 @@ pub enum WiringError {
         to_port: String,
         to_type: String,
     },
+    #[error("output {step}.{port} is wired with different topics: {}", fmt_topics(topics))]
+    ConflictingTopics {
+        step: String,
+        port: String,
+        /// Distinct topics in config order; `None` is the generated default.
+        topics: Vec<Option<String>>,
+    },
     #[error("on_request step {from_step:?} feeds realtime step {to_step:?}")]
     OnRequestFeedsRealtime { from_step: String, to_step: String },
     #[error("{at}: step {step:?} has no output port {port:?}")]
@@ -88,6 +97,14 @@ pub enum WiringError {
     Cycle { steps: Vec<String> },
     #[error("module {module:?} declares port {port:?} more than once on the same side")]
     DuplicatePort { module: String, port: String },
+}
+
+fn fmt_topics(topics: &[Option<String>]) -> String {
+    topics
+        .iter()
+        .map(|t| t.as_ref().map_or_else(|| "default".to_string(), |t| format!("{t:?}")))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// A finding that does not make the config invalid.
@@ -120,6 +137,7 @@ pub fn check_wiring(config: &PipelineConfig, modules: &[ModuleSpec]) -> Result<(
     let mut wired = check_wires(config, &steps, &mut errs);
     check_inputs(config, &steps, &mut wired, &mut errs);
     check_modes(config, &mut errs);
+    check_topics(config, &mut errs);
     check_outputs(config, &steps, &mut errs);
     check_after(config, &steps, &mut errs);
     check_unconnected_inputs(&steps, &wired, &mut errs);
@@ -273,6 +291,30 @@ fn check_inputs<'c>(
                 to_type: to.ty.clone(),
             });
         }
+    }
+}
+
+/// All wires from one output port must agree on its topic.
+fn check_topics(config: &PipelineConfig, errs: &mut Vec<WiringError>) {
+    let mut ports: Vec<(&Endpoint, Vec<Option<String>>)> = Vec::new();
+    for wire in &config.wires {
+        let i = match ports.iter().position(|(ep, _)| *ep == &wire.from) {
+            Some(i) => i,
+            None => {
+                ports.push((&wire.from, Vec::new()));
+                ports.len() - 1
+            }
+        };
+        if !ports[i].1.contains(&wire.topic) {
+            ports[i].1.push(wire.topic.clone());
+        }
+    }
+    for (ep, topics) in ports.into_iter().filter(|(_, t)| t.len() > 1) {
+        errs.push(WiringError::ConflictingTopics {
+            step: ep.step.clone(),
+            port: ep.port.clone(),
+            topics,
+        });
     }
 }
 

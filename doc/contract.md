@@ -178,7 +178,7 @@ WiringEntry[] entries
 | `~/step_status` | topic `StepStatus` | 模組 → 排程器 | reliable、volatile、keep last 100 |
 | `~/wiring` | topic `Wiring` | 排程器 → 模組 | reliable、**transient local**、keep last 1 |
 
-資料 topic 的名稱由排程器依**輸出端**產生：`/<排程器 ns>/<pipeline>/<step>/<port>`（contract crate 的 `wire_topics(config, ns)`）。同一個輸出接多條 wire 時共用同一個 topic；`[[wire]] topic` 可覆寫單一條 wire 的 topic。
+資料 topic 的名稱由排程器依**輸出端**產生：`/<排程器 ns>/<pipeline>/<step>/<port>`（contract crate 的 `wire_topics(config, ns)`）。一個輸出 port 只有一個 topic：同一個輸出接多條 wire 時共用同一個 topic；`[[wire]] topic` 可覆寫，但同一輸出的所有 wire 必須都寫相同的 `topic` 或都不寫，否則是接線錯誤。
 
 ---
 
@@ -285,7 +285,7 @@ type = "demo_msgs/msg/Frame"
 | | `to` | 是 | `<步驟>.<輸入 port>` |
 | `[[wire]]` | `from` | 是 | `<步驟>.<輸出 port>` |
 | | `to` | 是 | `<步驟>.<輸入 port>` |
-| | `topic` | 否 | 覆寫產生的 topic 名稱（不可為空字串） |
+| | `topic` | 否 | 覆寫產生的 topic 名稱（不可為空字串）；同一輸出的所有 wire 必須一致 |
 | `[[output]]` | `name` | 是 | 對外輸出名稱，`Run.outputs` 用它（D14、D29） |
 | | `from` | 是 | `<步驟>.<輸出 port>` |
 
@@ -311,9 +311,10 @@ type = "demo_msgs/msg/Frame"
 5. 步驟名稱、輸出名稱不可重複。
 6. wire 與 `after` 合起來不可成環（錯誤）。
 7. `on_request` 步驟的輸出不可接到 `realtime` 步驟（錯誤）；`realtime` → `on_request` 允許（按請求的步驟拿最新一筆）。
-8. 一個輸出可接多個輸入（分岔）；一步可有多個輸入來自不同步（同步，D2）。
-9. 不在任何 `[[output]]` 上游（經由 wire 或 `after`）的步驟：**警告**，不是錯誤（`check_pipeline` 的 `warnings`）。
-10. 一次回報所有錯誤；每則錯誤指出步驟與 port（驗收關卡）。
+8. 一個輸出 port 只有一個 topic：從同一輸出出發的 wire，`topic` 必須全部相同或全部省略。
+9. 一個輸出可接多個輸入（分岔）；一步可有多個輸入來自不同步（同步，D2）。
+10. 不在任何 `[[output]]` 上游（經由 wire 或 `after`）的步驟：**警告**，不是錯誤（`check_pipeline` 的 `warnings`）。
+11. 一次回報所有錯誤；每則錯誤指出步驟與 port（驗收關卡）。
 
 請求參數檢查（`check_request_params(config, modules, keys)`）：每個 key 都必須由這條 pipeline 的步驟用到的某個模組在 `[request_params]` 宣告；一次回報所有未宣告的 key。排程器據此對 `Run` 回 `accepted=false`。
 
@@ -539,6 +540,7 @@ duplicate output name "2d"
 module "seg" declares port "image" more than once on the same side
 cycle between steps: src, seg_a, seg_b, cmp
 on_request step "seg_a" feeds realtime step "cmp"
+output src.frame is wired with different topics: default, "/custom/frame_b"
 ```
 
 `check_pipeline` 的警告：
@@ -632,7 +634,7 @@ entries:
 | # | 項目 | 定案 |
 |---|---|---|
 | G1 | pipeline 外部輸入 | `config.toml` 加 `[[input]]`（`name`、`topic`、`type`、`to = "<步驟>.<port>"`）；被它接的輸入算已接 |
-| G2 | wire 的 topic 名稱 | 排程器依輸出端產生 `/<排程器 ns>/<pipeline>/<step>/<port>`；`[[wire]] topic` 可覆寫 |
+| G2 | wire 的 topic 名稱 | 排程器依輸出端產生 `/<排程器 ns>/<pipeline>/<step>/<port>`；`[[wire]] topic` 可覆寫；一個輸出 port 只有一個 topic（同一輸出的 wire 覆寫必須一致） |
 | G3 | 步驟與 node 實例的對應 | `WiringEntry.module` 改為 `step`；node 以參數 `scheduler.step`（部署參數檔設定）得知步驟名 |
 | G4 | 請求與範例流程 | `request_id` 由排程器產生（string，該排程器執行期間唯一），在 `Run` 回應中回傳；範例以名稱發布在 transient local topic，是外部輸入、不帶 request_id；A／B 用同一模組的兩個步驟實例；`Run` 與 `StepCommand` 加 `diagnostic_msgs/KeyValue[] params`，模組以 `[request_params]` 宣告讀取的 key，未宣告的 key 讓 `Run` 不受理 |
 | G5 | 時限 | `deadline_ms = 0`＝用 config 預設；`[pipeline] timeout_ms` 必填（程式不給預設值）；`[[step]] timeout_ms` 可選；TIMEOUT 由排程器判定 |

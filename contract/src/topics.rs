@@ -27,7 +27,7 @@ pub fn wire_topics(config: &PipelineConfig, ns: &str) -> Vec<String> {
         .collect()
 }
 
-/// Full wiring table: one entry per connected (step, port, topic). Wires give
+/// Full wiring table: one entry per connected (step, port). Wires give
 /// both ends; `[[input]]` gives its external topic; an output port used only
 /// by `[[output]]` gets its generated topic.
 pub fn wiring_table(config: &PipelineConfig, ns: &str) -> Vec<WiringEntry> {
