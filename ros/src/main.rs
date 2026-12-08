@@ -25,7 +25,7 @@ use pipeline_scheduler_app::{
     run_response, state_from_code, step_command, step_status, LogLine, RequestPipelines, Stamp,
 };
 use pipeline_scheduler_contract::wiring_table;
-use pipeline_scheduler_core::{Action, Event, RunRequest, Scheduler, StepStatus};
+use pipeline_scheduler_core::{Action, Event, LogRecord, RunRequest, Scheduler, StepStatus};
 use ros_env::diagnostic_msgs::msg::KeyValue;
 use ros_env::pipeline_scheduler_msgs::msg::{
     StepCommand as StepCommandMsg, StepStatus as StepStatusMsg, Wiring, WiringEntry,
@@ -36,6 +36,8 @@ const NODE_NAME: &str = "pipeline_scheduler";
 const CONFIGS_PARAM: &str = "pipelines.configs";
 const LOG_PATH_PARAM: &str = "action_log.path";
 const TICK_PARAM: &str = "scheduler.tick_ms";
+/// Repeats of one publish / write error are logged at most this often.
+const ERROR_THROTTLE: Duration = Duration::from_secs(1);
 
 fn main() -> ExitCode {
     match run() {
@@ -65,48 +67,56 @@ impl State {
     }
 
     /// Carry out the core's actions in order: commands, action-log records
-    /// (topic and file); then forget the finished requests.
+    /// (topic and file); then forget the finished requests. A failed publish
+    /// or file write is logged (throttled) and does not stop the node.
     fn apply(&mut self, actions: &[Action]) {
         for action in actions {
-            if let Some(cmd) = step_command(action) {
-                let msg = StepCommandMsg {
-                    request_id: cmd.request_id,
-                    step: cmd.step,
-                    mode: cmd.mode,
-                    params: cmd.params.into_iter().map(|(key, value)| KeyValue { key, value }).collect(),
-                };
-                if let Err(e) = self.command_pub.publish(msg) {
-                    log_error!(&self.logger, "step_command: publish failed: {e}");
-                }
-            }
             match action {
-                Action::Log(record) => {
-                    let stamp = wall_stamp();
-                    let pipeline = self.requests.pipeline_of(&record.request_id).unwrap_or_default();
-                    let line = LogLine::new(record, pipeline, stamp);
-                    if let Err(e) = line.write_to(&mut self.log_file).and_then(|()| self.log_file.flush()) {
-                        log_error!(&self.logger, "action log file: write failed: {e}");
-                    }
-                    let s = step_status(record, stamp);
-                    let mut msg = StepStatusMsg::default();
-                    msg.request_id = s.request_id;
-                    msg.step = s.step;
-                    msg.state = s.state;
-                    msg.detail = s.detail;
-                    msg.duration_ms = s.duration_ms;
-                    msg.stamp.sec = s.stamp.sec;
-                    msg.stamp.nanosec = s.stamp.nanosec;
-                    if let Err(e) = self.action_log_pub.publish(msg) {
-                        log_error!(&self.logger, "action_log: publish failed: {e}");
-                    }
-                }
+                Action::Command { .. } => self.publish_command(action),
+                Action::Log(record) => self.record(record),
                 Action::Finished { request_id, outcome } => {
                     log_info!(&self.logger, "request {request_id} finished: {outcome:?}");
                 }
-                _ => {}
+                Action::Accepted { .. } | Action::Rejected { .. } => {}
             }
         }
         self.requests.forget_finished(actions);
+    }
+
+    fn publish_command(&self, action: &Action) {
+        let Some(cmd) = step_command(action) else { return };
+        let msg = StepCommandMsg {
+            request_id: cmd.request_id,
+            step: cmd.step,
+            mode: cmd.mode,
+            params: cmd.params.into_iter().map(|(key, value)| KeyValue { key, value }).collect(),
+        };
+        if let Err(e) = self.command_pub.publish(msg) {
+            log_error!(self.logger.throttle(ERROR_THROTTLE), "step_command: publish failed: {e}");
+        }
+    }
+
+    /// One action-log record: a JSON Lines line in the file, a StepStatus on
+    /// `~/action_log`, both with the same stamp.
+    fn record(&mut self, record: &LogRecord) {
+        let stamp = wall_stamp();
+        let pipeline = self.requests.pipeline_of(&record.request_id).unwrap_or_default();
+        let line = LogLine::new(record, pipeline, stamp);
+        if let Err(e) = line.write_to(&mut self.log_file).and_then(|()| self.log_file.flush()) {
+            log_error!(self.logger.throttle(ERROR_THROTTLE), "action log file: write failed: {e}");
+        }
+        let s = step_status(record, stamp);
+        let mut msg = StepStatusMsg::default();
+        msg.request_id = s.request_id;
+        msg.step = s.step;
+        msg.state = s.state;
+        msg.detail = s.detail;
+        msg.duration_ms = s.duration_ms;
+        msg.stamp.sec = s.stamp.sec;
+        msg.stamp.nanosec = s.stamp.nanosec;
+        if let Err(e) = self.action_log_pub.publish(msg) {
+            log_error!(self.logger.throttle(ERROR_THROTTLE), "action_log: publish failed: {e}");
+        }
     }
 
     fn on_run(&mut self, req: Run_Request) -> Run_Response {
@@ -151,7 +161,7 @@ impl State {
     }
 }
 
-/// Wall-clock time (the ROS system clock) for log records.
+/// Wall-clock time (system clock) for log records.
 fn wall_stamp() -> Stamp {
     let d = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
     Stamp { sec: i32::try_from(d.as_secs()).unwrap_or(i32::MAX), nanosec: d.subsec_nanos() }
