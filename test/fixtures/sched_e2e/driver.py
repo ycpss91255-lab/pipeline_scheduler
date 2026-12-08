@@ -108,6 +108,8 @@ def main(rid_file):
     if not client.wait_for_service(timeout_sec=10):
         fail(f"{SCHED}/run not available")
         return 1
+    # wait_for_service only sees the request side; let the response side match too.
+    spin_until(node, lambda: False, 0.5)
     future = client.call_async(Run.Request(pipeline="chain", deadline_ms=0,
                                            params=[KeyValue(key="level", value="3")]))
     rclpy.spin_until_future_complete(node, future, timeout_sec=10)

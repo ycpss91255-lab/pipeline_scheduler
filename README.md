@@ -5,7 +5,7 @@
 ## 負責什麼
 
 - 串聯、並排、同步、逾時
-- 依請求內容選擇分支（`select_by`）：例如請求只要 2D 輸出，就不跑深度那一段（D17、D29）
+- 只跑請求的輸出需要的步驟：例如請求只要 2D 輸出，就不跑深度那一段（D29）。依請求欄位選分支（`select_by`，D17）之後再做
 - 觸發方式：持續運行（`realtime`），或收到請求才執行（D11）。pipeline 可以設定預設方式，個別步驟也能另外指定（D12）
 - 多個輸出：每個輸出各接一條線，同一個請求的結果用共同的編號對應（D14）
 - 每個請求的總期限（D30）。每個模組處理一次要多久，由模組自己管
@@ -19,31 +19,9 @@
 | 檢查模組自己的輸入輸出 | 各模組（D18） |
 | 座標轉換（外參） | 機器人的 tf（D28） |
 
-## 設定方式（草案）
+## 設定方式
 
-```toml
-[pipeline]
-mode = "on_request"        # realtime | on_request，作為各步驟的預設值
-
-[[step]]
-name = "preprocess"
-module = "vision_preprocess/undistort"
-
-[[step]]
-name = "segment"
-after = ["preprocess"]
-select_by = "request.backend"   # 依請求欄位選分支
-
-[[output]]
-name = "2d"
-from = "segment"
-
-[[output]]
-name = "3d"
-from = "depth"
-```
-
-格式細節在實作時定。每個模組用一份 TOML 宣告自己的輸入和輸出，排程器據此檢查接線是否正確（D32）。
+每條 pipeline 一份 `config.toml`（`[pipeline]`、`[modules]`、`[[step]]`、`[[input]]`、`[[wire]]`、`[[output]]`），每個模組一份 `module.toml` 宣告自己的輸入、輸出和讀取的請求參數；排程器據此檢查接線是否正確（D32）。欄位、檢查規則與完整範例見 [doc/contract.md](doc/contract.md)。
 
 ## 技術選擇
 

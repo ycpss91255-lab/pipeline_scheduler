@@ -30,10 +30,12 @@ finish() {
 }
 
 pids=()
+# pids are the `timeout` wrappers: SIGINT is forwarded to the node, but a
+# SIGKILL would only kill the wrapper, so its child is killed first.
 cleanup() {
   for p in "${pids[@]}"; do kill -INT "$p" 2>/dev/null; done
   sleep 1
-  for p in "${pids[@]}"; do kill -KILL "$p" 2>/dev/null; done
+  for p in "${pids[@]}"; do pkill -KILL -P "$p" 2>/dev/null; kill -KILL "$p" 2>/dev/null; done
   wait 2>/dev/null
 }
 trap cleanup EXIT

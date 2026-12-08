@@ -183,8 +183,9 @@ timeout --kill-after=5 90 python3 "$FIX/probe.py" fake "$SCHED" a,b,s2 "$T/comma
 pids+=("$!")
 timeout --kill-after=5 90 python3 "$FIX/probe.py" record "$SCHED" "$T/topic_log" "$T/record.ready" &
 pids+=("$!")
-wait_for 15 test -f "$T/fake.ready" -a -f "$T/record.ready" || fail "probes did not start"
-sleep 2 # discovery
+# each probe writes its ready file only once connected to the scheduler
+# (at most 15 s), so no fixed discovery sleep is needed
+wait_for 20 test -f "$T/fake.ready" -a -f "$T/record.ready" || fail "probes did not connect to $SCHED"
 
 # wiring (transient local, published once at start)
 if wiring=$(probe wiring "$SCHED"); then
