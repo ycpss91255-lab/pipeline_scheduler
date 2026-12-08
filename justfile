@@ -9,7 +9,7 @@ default:
     @just --list
 
 # All tests
-test: test-rust test-msgs
+test: test-rust test-msgs test-doc
 
 # cargo test for the pure-Rust crates (core, contract) inside Docker
 test-rust *args:
@@ -22,3 +22,8 @@ test-msgs:
     docker run --rm -u "$(id -u):$(id -g)" -v "{{ws}}:/work" -w /work \
       -e HOME=/tmp -e ROS_LOG_DIR=/tmp/ros_log \
       {{ros_image}} bash test/msgs_humble.sh
+
+# doc/contract.md covers the four contract items and every msg/srv field, inside Docker
+test-doc:
+    docker run --rm -u "$(id -u):$(id -g)" -v "{{ws}}:/work" -w /work \
+      {{rust_image}} bash test/contract_doc.sh
