@@ -123,3 +123,26 @@ fn module_skipped_is_ignored() {
     assert!(out.contains(&Action::Log(rec("r1", "a", StepState::Done, 30))), "{out:?}");
     assert!(out.iter().any(|a| matches!(a, Action::Command { step, .. } if step == "b")));
 }
+
+// Decision 2026-12-08: a module that skips some items reports DONE and lists
+// them in detail; the action log keeps that detail on the DONE record.
+#[test]
+fn done_with_detail_keeps_the_detail_in_the_log() {
+    let mut s = scheduler(chain_pipeline());
+    s.handle(run(&[], 0), 0);
+    s.handle(status("r1", "a", StepState::Started), 0);
+    let out = s.handle(module_status("r1", "a", StepState::Done, "skipped: x"), 40);
+    assert!(
+        out.contains(&log_action("a", StepState::Done, 40, "skipped: x")),
+        "DONE record carries the module's detail: {out:?}"
+    );
+}
+
+#[test]
+fn done_without_detail_logs_empty_detail() {
+    let mut s = scheduler(chain_pipeline());
+    s.handle(run(&[], 0), 0);
+    s.handle(status("r1", "a", StepState::Started), 0);
+    let out = s.handle(module_status("r1", "a", StepState::Done, ""), 40);
+    assert!(out.contains(&log_action("a", StepState::Done, 40, "")), "{out:?}");
+}

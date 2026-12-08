@@ -97,7 +97,7 @@ fi
 start fake_a "$BIN/fake_a" --ros-args -r __ns:=/e2e --params-file "$FIX/config/fakes.param.yaml"
 start fake_b "$BIN/fake_b" --ros-args -r __ns:=/e2e --params-file "$FIX/config/fakes.param.yaml"
 
-if timeout --kill-after=5s 90s python3 "$FIX/driver.py" "$OUT/request_id"; then
+if timeout --kill-after=5s 90s python3 "$FIX/driver.py" "$OUT/request_id" "$OUT/request_id_detail"; then
   pass "driver checks (Run, action_log topic, data on announced topics, D44)"
 else
   fail "driver checks (see FAIL lines above)"; show_logs
@@ -122,6 +122,25 @@ then
   pass "JSON Lines file: a STARTED, a DONE, b STARTED, b DONE"
 else
   fail "JSON Lines file records for $rid differ"; sed 's/^/  | /' "$OUT/action_log.jsonl" 2>/dev/null | tail -8
+fi
+
+# DONE with a detail: the a DONE record keeps it (done_with), b DONE has none.
+rid3=$(cat "$OUT/request_id_detail" 2>/dev/null)
+if [[ -z $rid3 ]]; then
+  fail "no request id for the done_detail run"
+elif python3 - "$OUT/action_log.jsonl" "$rid3" <<'EOF'
+import json, sys
+path, rid = sys.argv[1:]
+recs = [json.loads(l) for l in open(path) if l.strip()]
+got = [(r["step"], r["state"], r.get("detail")) for r in recs
+       if r["request_id"] == rid and r["state"] == "DONE"]
+want = [("a", "DONE", "skipped: x"), ("b", "DONE", "")]
+assert got == want, got
+EOF
+then
+  pass "JSON Lines file: a DONE detail 'skipped: x', b DONE detail ''"
+else
+  fail "JSON Lines file: a DONE for $rid3 lacks detail 'skipped: x'"; sed 's/^/  | /' "$OUT/action_log.jsonl" 2>/dev/null | tail -8
 fi
 
 # ---- what the fake modules saw ----

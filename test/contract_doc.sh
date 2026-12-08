@@ -91,6 +91,21 @@ else
   pass "已定案 section has no open items"
 fi
 
+# DONE with a detail (decision 2026-12-08): a module that skips some items
+# still reports DONE and lists them in detail; 5.1 shows done_with and the
+# detail row of 1.3 covers DONE (not only FAILED / TIMEOUT / SKIPPED).
+if grep -qE "$(word_re done_with)" "$DOC"; then
+  pass "documents StepRequest::done_with"
+else
+  fail "$DOC does not mention done_with (DONE with a detail)"
+fi
+detail_row=$(section_text '1\.3' | grep -E '^\| *`detail`')
+if [[ -n $detail_row ]] && grep -qF 'DONE' <<<"$detail_row"; then
+  pass "1.3 detail row covers DONE"
+else
+  fail "1.3 detail row does not cover DONE (e.g. the skipped items): ${detail_row:-<no detail row>}"
+fi
+
 if (( fails > 0 )); then
   echo "contract_doc: $fails check(s) failed"
   exit 1

@@ -4,7 +4,7 @@
 The real scheduler node runs as /e2e/pipeline_scheduler with config/chain.toml;
 fake_a (step a) and fake_b (step b) run as /e2e/fake_a and /e2e/fake_b.
 
-  driver.py <request_id_file>
+  driver.py <request_id_file> <detail_request_id_file>
 
 1. Publishes "hello" on the external input /e2e_ext/prompt (every 0.2 s).
 2. Waits until the Wiring announcement took effect: fake_a publishes on
@@ -20,6 +20,10 @@ fake_a (step a) and fake_b (step b) run as /e2e/fake_a and /e2e/fake_b.
 6. Command before data: a second Run with delay_out_ms=1500 makes fake_a
    publish 1.5 s after its DONE, so b is commanded before its input
    arrives; the integration package waits for it and b still ends DONE.
+7. DONE with a detail: a third Run with done_detail="skipped: x" makes
+   fake_a end with StepRequest::done_with; ~/action_log's a DONE carries
+   that detail (its id goes to <detail_request_id_file> for the JSON Lines
+   check).
 
 Prints `ok:` / `FAIL:` lines; exit 1 if any check failed.
 """
@@ -77,7 +81,7 @@ def node_names(infos):
     return sorted(i.node_name for i in infos)
 
 
-def main(rid_file):
+def main(rid_file, detail_rid_file):
     rclpy.init()
     node = rclpy.create_node("e2e_driver")
 
@@ -197,10 +201,26 @@ def main(rid_file):
                  f"{rid2}|{WANT_B} on {B_OUT}; got {[(m.step, m.state, m.detail, m.duration_ms) for m in recs]} "
                  f"b.out={seen[B_OUT]}")
 
+    # 7. DONE with a detail (some items skipped)
+    rid3 = run([("level", "3"), ("done_detail", "skipped: x")])
+    if rid3 is not None:
+        with open(detail_rid_file, "w", encoding="utf-8") as f:
+            f.write(rid3 + "\n")
+        spin_until(node, lambda: len(mine(rid3)) >= 4, 15)
+        spin_until(node, lambda: False, 0.5)
+        recs = [m for m in log if m.request_id == rid3]
+        a_done = [m.detail for m in recs if m.step == "a" and m.state == DONE]
+        b_done = [m.detail for m in recs if m.step == "b" and m.state == DONE]
+        if mine(rid3) == want and a_done == ["skipped: x"] and b_done == [""]:
+            ok("~/action_log: a DONE with detail 'skipped: x' (done_with), b DONE without detail")
+        else:
+            fail(f"DONE detail ({rid3}): want a DONE detail 'skipped: x', b DONE detail ''; got "
+                 f"{[(m.step, m.state, m.detail) for m in recs]}")
+
     node.destroy_node()
     rclpy.try_shutdown()
     return 1 if fails else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1]))
+    sys.exit(main(sys.argv[1], sys.argv[2]))
