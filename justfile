@@ -9,7 +9,7 @@ default:
     @just --list
 
 # All tests
-test: test-rust test-msgs test-doc
+test: test-rust test-msgs test-doc test-ci
 
 # cargo test for the pure-Rust crates (core, contract) inside Docker
 test-rust *args:
@@ -27,3 +27,8 @@ test-msgs:
 test-doc:
     docker run --rm -u "$(id -u):$(id -g)" -v "{{ws}}:/work" -w /work \
       {{rust_image}} bash test/contract_doc.sh
+
+# CI workflow defines job `gate` (pull_request, merge_group, push to main) running `just test`, inside Docker
+test-ci:
+    docker run --rm -u "$(id -u):$(id -g)" -v "{{ws}}:/work" -w /work \
+      {{ros_image}} bash test/ci_gate.sh
