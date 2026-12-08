@@ -95,6 +95,23 @@ enum Direction {
     Output,
 }
 
+impl Direction {
+    fn ports(self, spec: &ModuleSpec) -> &[Port] {
+        match self {
+            Direction::Input => &spec.inputs,
+            Direction::Output => &spec.outputs,
+        }
+    }
+
+    fn unknown_port(self, ep: &Endpoint, at: Ref) -> WiringError {
+        let (step, port) = (ep.step.clone(), ep.port.clone());
+        match self {
+            Direction::Input => WiringError::UnknownInputPort { step, port, at },
+            Direction::Output => WiringError::UnknownOutputPort { step, port, at },
+        }
+    }
+}
+
 /// The pipeline's steps in config order, each with its module spec
 /// (`None` when the module is unknown).
 struct StepTable<'a> {
@@ -145,18 +162,9 @@ impl<'a> StepTable<'a> {
             errs.push(WiringError::UnknownStep { step: ep.step.clone(), at });
             return None;
         };
-        let spec = (*spec)?;
-        let ports = match dir {
-            Direction::Input => &spec.inputs,
-            Direction::Output => &spec.outputs,
-        };
-        let found = ports.iter().find(|p| p.port == ep.port);
+        let found = dir.ports((*spec)?).iter().find(|p| p.port == ep.port);
         if found.is_none() {
-            let (step, port) = (ep.step.clone(), ep.port.clone());
-            errs.push(match dir {
-                Direction::Input => WiringError::UnknownInputPort { step, port, at },
-                Direction::Output => WiringError::UnknownOutputPort { step, port, at },
-            });
+            errs.push(dir.unknown_port(ep, at));
         }
         found
     }
