@@ -258,3 +258,12 @@ fn endpoint_with_empty_step_or_port_is_rejected() {
     ));
     assert!(res.is_err(), "output endpoint with empty port must fail: {res:?}");
 }
+
+#[test]
+fn empty_pipeline_name_is_rejected() {
+    // `Run.pipeline` selects by this name, so it must not be empty.
+    match PipelineConfig::from_toml_str("[pipeline]\nname = \"\"\nmode = \"realtime\"\n") {
+        Ok(cfg) => panic!("empty [pipeline].name must fail, got {cfg:?}"),
+        Err(e) => assert!(e.to_string().contains("[pipeline].name"), "error {e} should name the key"),
+    }
+}

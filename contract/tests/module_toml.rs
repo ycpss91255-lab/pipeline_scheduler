@@ -179,3 +179,18 @@ fn empty_port_name_is_rejected() {
         assert!(res.is_err(), "empty {side} port name must fail: {res:?}");
     }
 }
+
+#[test]
+fn empty_port_type_is_rejected() {
+    // An empty type would only ever "match" another empty type; reject it at parse time.
+    for side in ["inputs", "outputs"] {
+        let text = format!("[module]\nname = \"m\"\n[[{side}]]\nport = \"a\"\ntype = \"\"\n");
+        match ModuleSpec::from_toml_str(&text) {
+            Ok(spec) => panic!("empty {side} type must fail, got {spec:?}"),
+            Err(e) => assert!(
+                e.to_string().contains(&format!("[[{side}]].type")),
+                "error {e} should name the key"
+            ),
+        }
+    }
+}
