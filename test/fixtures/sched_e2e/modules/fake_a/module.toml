@@ -1,0 +1,13 @@
+[module]
+name = "fake_a"
+
+[request_params]
+keys = ["level"]
+
+[[inputs]]
+port = "in"
+type = "std_msgs/msg/String"
+
+[[outputs]]
+port = "out"
+type = "std_msgs/msg/String"
