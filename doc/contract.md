@@ -71,6 +71,7 @@ ros2 service call /pipeline_scheduler/run pipeline_scheduler_msgs/srv/Run \
 | `step` | `string` | 步驟名稱（`config.toml` 的 `[[step]].name`）。所有步驟共用一個 topic，node 只處理 `step` 等於自己參數 `scheduler.step` 的訊息 |
 | `mode` | `uint8` | `ONCE=1`：跑一次；`CONTINUOUS=2`：持續跑；`STOP=3`：停止；`0`＝未設定（無效訊息） |
 | `params` | `diagnostic_msgs/KeyValue[]` | `Run.params` 原樣轉送。模組只讀自己 `[request_params]` 宣告的 key |
+| `timeout_ms` | `uint32` | 這一步允許的時間（毫秒）＝ min(該步 `timeout_ms`（有寫時）, 請求剩餘時間＝期限 − 送出當下)，由排程器在送出指令時計算；排程器送出的值一定大於 0（到期限時請求先判逾時，不再送指令），超過 `uint32` 上限時取上限。`ONCE` 等待輸入配對最多這麼久（見 5.3）；`0`＝不等待（輸入已到齊就執行，否則立即 `FAILED`）。`CONTINUOUS`／`STOP` 不使用 |
 
 ```text
 # msg/StepCommand.msg
@@ -83,6 +84,7 @@ string request_id
 string step
 uint8 mode
 diagnostic_msgs/KeyValue[] params
+uint32 timeout_ms
 ```
 
 範例：
@@ -92,6 +94,7 @@ request_id: r-000042
 step: seg_a
 mode: 1   # ONCE
 params: [{key: storage_level, value: "2"}]
+timeout_ms: 1000
 ```
 
 ### 1.3 `msg/StepStatus` — 模組回報，也是 action log 的來源（D44 第 3 點）
@@ -663,16 +666,23 @@ entries:
 ```rust
 use pipeline_scheduler_step::ros::{ContinuousStart, StepNode, StepRequest};
 
-// 讀 scheduler.step、scheduler.node、scheduler.wiring.enabled；
+// 讀 scheduler.step、scheduler.node、scheduler.wiring.enabled、scheduler.input_buffer；
 // 訂閱 <scheduler.node>/step_command、<scheduler.node>/wiring，發布到 <scheduler.node>/step_status
 let step = StepNode::new(&node)?;
 // port 經由套件建立：port 名稱、第 1–3 層的 topic（topics.input.<port> 參數值）、QoS
 // 輸入與輸出 port 名稱不可相同（G8），否則註冊時回錯並寫出 port 名稱
-step.input::<Msg, _>("in", &input_topic, qos, move |msg: Msg| { /* 存下來，或持續模式中直接處理 */ })?;
+// 依 request_id 配對的輸入：node 提供從訊息取出 request_id 的函式（套件不認得資料型別，D2）
+step.paired_input::<Msg, _, _>("in", &input_topic, qos, |m: &Msg| m.request_id.clone(),
+    move |msg: Msg| { /* 每則訊息都會呼叫；持續模式中直接處理 */ })?;
+// 外部輸入（例 prompt，不帶 request_id）：取最新一則
+step.latest_input::<Prompt, _>("prompt", &prompt_topic, qos, |_p: Prompt| {})?;
+// 套件不配對的輸入（ONCE 不等它，node 自己保存）
+step.input::<Aux, _>("aux", &aux_topic, qos, move |a: Aux| { /* ... */ })?;
 let publisher = step.output::<Msg>("out", &output_topic, qos)?;
-// 每個 ONCE 指令呼叫一次；STARTED 由套件自動送出
+// 每個 ONCE 在配對的輸入到齊後呼叫一次；STARTED 由套件在收到指令時送出
 step.on_command(move |req: StepRequest| {
     // req.request_id()、req.params()（Run.params 原樣）
+    // req.input::<Msg>("in")：這個請求的那筆；req.input::<Prompt>("prompt")：最新一則
     // ... 處理、publisher.publish(..) ...
     req.done(); // 或 req.failed("原因")、req.timeout("原因")
 });
@@ -683,7 +693,7 @@ step.on_continuous(
 );
 ```
 
-`StepNode` 要在 node spin 期間一直存在。三個 `scheduler.*` 參數都必須在參數檔給值（程式不寫預設值，D50）；缺少任一個時 `StepNode::new` 回錯，訊息寫出參數名稱，node 啟動失敗。`scheduler.node` 必須是絕對 node 名稱（見 1.5）。
+`StepNode` 要在 node spin 期間一直存在。四個 `scheduler.*` 參數都必須在參數檔給值（程式不寫預設值，D50）；缺少任一個時 `StepNode::new` 回錯，訊息寫出參數名稱，node 啟動失敗。`scheduler.node` 必須是絕對 node 名稱（見 1.5）。`scheduler.input_buffer`（整數）是每個配對輸入 port 最多保留幾個 request_id 的輸入，必須大於 0，否則 `StepNode::new` 回錯並寫出參數名稱。
 
 ### 5.2 行為規則
 
@@ -693,28 +703,53 @@ step.on_continuous(
 |---|---|
 | `step` 不等於 `scheduler.step` | 忽略，不回報 |
 | `mode` 為 0 或未知值 | 回報 `FAILED`，detail `invalid mode <n>`，`duration_ms` 0 |
-| `ONCE` | 回報 `STARTED`，呼叫 `on_command` 的 callback；node 呼叫 `done`／`failed`／`timeout` 時回報 `DONE`／`FAILED`／`TIMEOUT` |
+| `ONCE` | 收到即回報 `STARTED`；等配對的輸入到齊（5.3）後呼叫 `on_command` 的 callback；node 呼叫 `done`／`failed`／`timeout` 時回報 `DONE`／`FAILED`／`TIMEOUT`。等待輸入的時間算進 `duration_ms` |
+| `ONCE` 的輸入在 `timeout_ms` 內沒到齊 | 回報 `FAILED`，detail 依註冊順序列出缺的 port，例 `input 'in' for request r3 did not arrive`、`inputs 'image', 'depth' for request r3 did not arrive`；不呼叫 callback |
 | 多個不同 `request_id` 的 `ONCE` | 各自執行、各自回報，耗時各自從自己的 `STARTED` 起算 |
 | `StepRequest` 沒呼叫 `done`／`failed`／`timeout` 就被丟棄 | 回報 `FAILED`，detail `dropped without result` |
 | 沒註冊 `on_command` 時收到 `ONCE` | 同上（`STARTED` 後 `FAILED dropped without result`） |
 | `CONTINUOUS` | 以啟動它的 `request_id` 回報 `STARTED`（G6），再呼叫 `on_continuous` 的 `start`；node 持續處理直到 `stop` |
 | 沒註冊 `on_continuous` 時收到 `CONTINUOUS` | 照樣回報 `STARTED`／`DONE`，但 node 不會做任何處理 |
+| 有 `ONCE` 還在等輸入（5.3）時收 `CONTINUOUS` | 每個等待中的 `ONCE` 依到達順序回報 `FAILED`，detail `step switched to continuous`，之後它的輸入不再觸發它、也不會逾時；然後才處理 `CONTINUOUS`（回報 `STARTED`）。已拿到輸入、node 正在執行的 `ONCE` 不受影響，照 node 的結果結束 |
 | `CONTINUOUS` 執行中再收 `CONTINUOUS` | 依序：`stop(舊 request_id)`、舊的回報 `DONE`、新的回報 `STARTED`、`start(新的)` |
 | `CONTINUOUS` 執行中收 `ONCE` | 該 `ONCE` 回報 `FAILED`，detail `step is running continuously`；持續模式不受影響 |
 | `CONTINUOUS` 執行中收 `STOP` | 呼叫 `stop`，再回報 `DONE`（耗時從 `STARTED` 起算） |
 | `CONTINUOUS` 執行中 node 自己處理出錯 | **不回報 `FAILED`**，持續模式繼續；node 自行寫 log（ROS logging）。持續模式只在 `STOP` 或新的 `CONTINUOUS` 時以 `DONE` 結束 |
-| 閒置或只有 `ONCE` 執行中收 `STOP` | 忽略 |
+| 閒置或只有 `ONCE` 執行中收 `STOP` | 忽略；等待輸入中的 `ONCE` 不會被取消，輸入到齊後照常執行 |
 
 狀態（`StepStatus`）：`duration_ms` 取整毫秒；時鐘倒退時為 0；超過 `uint32` 上限時取上限。`stamp` 是 node 的 ROS 時鐘。`failed`、`timeout` 的原因為空字串時，detail 分別填 `failed`、`timeout`。
 
 接線（`Wiring`，第 4 層，規則見第 4 章）：
 
-- 只有經由 `StepNode::input`／`output` 建立的 port 受公告影響；公告提到 node 沒有的 port 時忽略。
+- 只有經由 `StepNode::input`／`paired_input`／`latest_input`／`output` 建立的 port 受公告影響；公告提到 node 沒有的 port 時忽略。
 - 同一 (step, port) 出現多筆時，以後面的為準。
 - 公告改變某 port 的 topic 時：輸入 port 先取消舊訂閱、再訂閱新 topic；輸出 port 換成新 topic 的 publisher，`output` 回傳的 handle 自動跟著換。topic 沒變的 port 不重建。
 - 在公告之後才建立的 port，也會套用最後一份公告。
-- port 名稱在 inputs、outputs 之間唯一（G8），因此一筆 entry 最多對應一個 port。`StepNode::input`／`output` 註冊時若名稱已被使用（另一方向，或同一方向重複註冊），回錯並寫出 port 名稱。
+- port 名稱在 inputs、outputs 之間唯一（G8），因此一筆 entry 最多對應一個 port。`StepNode` 的 input 類方法與 `output` 註冊時若名稱已被使用（另一方向，或同一方向重複註冊），回錯並寫出 port 名稱。
 - `scheduler.wiring.enabled = false`：忽略所有公告。
+
+### 5.3 輸入配對
+
+資料直接在模組之間傳（D44），ROS 不保證兩個 topic 之間的先後，所以 `ONCE` 指令可能比它的輸入先到或後到。套件依 port 種類保存收到的輸入，讓兩種順序都能配對：
+
+| port 種類 | 註冊 | `ONCE` 用哪一筆 |
+|---|---|---|
+| 配對（`paired_input`） | node 提供從訊息取出 request_id 的函式 | request_id 等於該指令的那筆；用掉後移除 |
+| 外部輸入（`latest_input`） | 例：transient local 的 prompt，不帶 request_id | 最新一則；不會用掉，之後的 `ONCE` 也用它 |
+| 不配對（`input`） | — | 套件不保存，`ONCE` 不等它；node 自行處理 |
+
+規則：
+
+1. 配對 port 每個 port 最多保留 `scheduler.input_buffer` 個 request_id 的輸入，超過時丟最舊的。同一 request、同一 port 後到的輸入覆蓋先到的。別的 request_id 的輸入不會被拿到。
+2. 資料先到：指令一到，所有配對與外部 port 都有輸入就立即執行。指令先到：等到最後一個缺的輸入到達時執行。多個 `ONCE` 可同時等待，各自配對。
+3. 外部輸入從沒收到過訊息時，`ONCE` 也會等它；一則外部輸入可讓多個等待中的 `ONCE` 一起到齊（依指令到達順序執行）。
+4. 等待上限是 `StepCommand.timeout_ms`，從收到指令起算；期限那一刻才到的輸入算太晚。到期仍未到齊 → `FAILED`（detail 見 5.2）。`timeout_ms = 0`：不等待，到齊就執行，否則立即 `FAILED`。
+5. `CONTINUOUS` 不配對、不等待：有資料就處理（`paired_input`／`latest_input` 的 callback 收到每一則訊息）。
+6. 沒有配對或外部 port 的 node：`ONCE` 立即執行。
+
+`StepRequest::input::<T>(port)`：回傳該 port 給這個請求的輸入，型別為 `Arc<T>`（與套件保存的同一份共用，不複製；影像等大訊息也不多一份拷貝）（配對 port 是這個請求的那筆，外部輸入是最新一則）。port 不是 `paired_input`／`latest_input` 註冊的（未註冊，或以 `input` 註冊的不配對 port），或 `T` 與該 port 的訊息型別不符時，回 `None`。
+
+純邏輯在 `inputs` 模組（`InputBuffer`，時間由呼叫端傳入，可用假時鐘測試）。
 
 ---
 

@@ -15,9 +15,12 @@ paths = ["../modules/fake_a", "../modules/fake_b"]
 name = "a"
 module = "fake_a"
 
+# b's own limit is shorter than the request's: StepCommand.timeout_ms for
+# b is min(5000, time left) = 5000.
 [[step]]
 name = "b"
 module = "fake_b"
+timeout_ms = 5000
 
 [[input]]
 name = "prompt"

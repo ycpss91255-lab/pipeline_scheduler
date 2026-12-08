@@ -4,10 +4,12 @@
 Node /e2e/pipeline_scheduler with the endpoints of doc/contract.md 1.5
 (~/step_command, ~/step_status, ~/wiring). Drives the fixture nodes of
 test/fixtures/e2e_nodes (started by test/ros_e2e.sh):
-  /e2e/step_node      step seg_a, layer 4 enabled,  port in /e2e/seg_a/in -> port out /e2e/seg_a/out
+  /e2e/step_node      step seg_a, layer 4 enabled,  paired port in /e2e/seg_a/in -> port out /e2e/seg_a/out
   /e2e/step_node_off  step seg_b, layer 4 disabled, port in /e2e/seg_b/in -> port out /e2e/seg_b/out
   /e2e/idle_step_node step seg_c, no command handler, no ports
   /e2e/plain_node     no integration package,       data /e2e/plain/in -> /e2e/plain/out
+Paired data on seg_a / seg_b is "<request_id>|<payload>"; the node
+publishes "processed: <payload>".
 Prints one "ok: <check>" / "FAIL: <check>: <why>" line per check; exit 1
 if any check failed.
 """
@@ -87,9 +89,10 @@ class Fake(Node):
         return [i.node_name for i in self.get_subscriptions_info_by_topic(topic)
                 if i.node_name != 'pipeline_scheduler']
 
-    def command(self, request_id, step, mode, params=()):
+    def command(self, request_id, step, mode, params=(), timeout_ms=5000):
         msg = StepCommand(request_id=request_id, step=step, mode=mode,
-                          params=[KeyValue(key=k, value=v) for k, v in params])
+                          params=[KeyValue(key=k, value=v) for k, v in params],
+                          timeout_ms=timeout_ms)
         self.cmd_pub.publish(msg)
 
     def status_of(self, request_id):
@@ -144,21 +147,61 @@ def main():
     f.wait(lambda: f.data_pubs['seg_a'].get_subscription_count() >= 1
            and f.data_pubs['plain'].get_subscription_count() >= 1, 10)
 
-    # FAILED with detail: ONCE before any input.
-    name = 'ONCE without input -> STARTED, FAILED with detail'
-    f.command('r-fail', 'seg_a', StepCommand.ONCE)
+    # Input pairing: the input never arrives -> FAILED after timeout_ms.
+    name = 'ONCE, input never arrives -> STARTED, FAILED after timeout_ms naming the port'
+    f.send('seg_a', 'r-other|X')  # another request's input is not taken
+    f.spin_for(0.5)
+    f.command('r-fail', 'seg_a', StepCommand.ONCE, timeout_ms=1000)
+    f.spin_for(0.5)
+    early = [STATE.get(s.state) for s in f.status_of('r-fail')]
     f.wait(lambda: len(f.status_of('r-fail')) >= 2, 10)
     got = f.status_of('r-fail')
     states = [STATE.get(s.state) for s in got]
-    if states == ['STARTED', 'FAILED'] and got[1].step == 'seg_a' \
-            and got[1].detail == "input 'in' has no message":
+    if early == ['STARTED'] and states == ['STARTED', 'FAILED'] and got[1].step == 'seg_a' \
+            and got[1].detail == "input 'in' for request r-fail did not arrive" \
+            and 900 <= got[1].duration_ms < 3000 and f.outputs['seg_a'] == []:
         ok(name)
     else:
-        fail(name, fmt(got))
+        fail(name, f'after 0.5s={early} {fmt(got)} outputs={f.outputs["seg_a"]}')
+
+    # Input pairing: data first, then the command; other requests' data around it.
+    name = 'data before command -> STARTED, DONE, processes that request\'s input'
+    f.send('seg_a', 'r-df0|WRONG0')
+    f.send('seg_a', 'r-df|D1')
+    f.send('seg_a', 'r-df2|WRONG2')
+    f.spin_for(1.0)
+    f.command('r-df', 'seg_a', StepCommand.ONCE)
+    f.wait(lambda: len(f.status_of('r-df')) >= 2 and f.outputs['seg_a'], 10)
+    f.spin_for(0.3)
+    got = f.status_of('r-df')
+    if [STATE.get(s.state) for s in got] == ['STARTED', 'DONE'] \
+            and f.outputs['seg_a'] == ['processed: D1']:
+        ok(name)
+    else:
+        fail(name, f'{fmt(got)} outputs={f.outputs["seg_a"]}')
+
+    # Input pairing: command first, data later.
+    name = 'command before data -> STARTED, waits, DONE when its input arrives'
+    f.outputs['seg_a'].clear()
+    f.command('r-cf', 'seg_a', StepCommand.ONCE)
+    f.spin_for(1.0)
+    waiting = [STATE.get(s.state) for s in f.status_of('r-cf')]
+    f.send('seg_a', 'r-cf9|WRONG')
+    f.spin_for(0.3)
+    f.send('seg_a', 'r-cf|C1')
+    f.wait(lambda: len(f.status_of('r-cf')) >= 2 and f.outputs['seg_a'], 10)
+    f.spin_for(0.3)
+    got = f.status_of('r-cf')
+    if waiting == ['STARTED'] and [STATE.get(s.state) for s in got] == ['STARTED', 'DONE'] \
+            and got[1].duration_ms >= 1000 and f.outputs['seg_a'] == ['processed: C1']:
+        ok(name)
+    else:
+        fail(name, f'after 1s={waiting} {fmt(got)} outputs={f.outputs["seg_a"]}')
+    f.outputs['seg_a'].clear()
 
     # ONCE -> STARTED, DONE; output produced.
     name = 'ONCE -> STARTED then DONE (request_id, step, duration, stamp), output published'
-    f.send('seg_a', 'A')
+    f.send('seg_a', 'r-1|A')
     f.spin_for(1.0)
     f.command('r-1', 'seg_a', StepCommand.ONCE, [('storage_level', '2')])
     f.wait(lambda: len(f.status_of('r-1')) >= 2 and 'processed: A' in f.outputs['seg_a'], 10)
@@ -175,7 +218,7 @@ def main():
 
     # The node drops the request without a result: FAILED from the package.
     name = 'StepRequest dropped without done/failed -> FAILED "dropped without result"'
-    f.send('seg_a', 'drop')
+    f.send('seg_a', 'r-drop|drop')
     f.spin_for(1.0)
     f.command('r-drop', 'seg_a', StepCommand.ONCE)
     f.wait(lambda: len(f.status_of('r-drop')) >= 2, 10)
@@ -220,7 +263,8 @@ def main():
     f.command('r-c1', 'seg_a', StepCommand.CONTINUOUS, [('storage_level', '1')])
     f.wait(lambda: len(f.status_of('r-c1')) >= 1, 10)
     f.spin_for(0.5)
-    for d in ('c1', 'c2', 'c3'):
+    # Not paired: any request_id (or none) is processed as it arrives.
+    for d in ('r-c1|c1', 'r-zzz|c2', 'c3'):
         f.send('seg_a', d)
         f.spin_for(0.3)
     f.wait(lambda: len(f.outputs['seg_a']) >= 3, 5)
@@ -247,7 +291,7 @@ def main():
     f.command('r-c2', 'seg_a', StepCommand.CONTINUOUS)
     f.wait(lambda: len(f.status_of('r-c1')) >= 2 and len(f.status_of('r-c2')) >= 1, 10)
     f.spin_for(0.5)
-    f.send('seg_a', 'c4')
+    f.send('seg_a', 'r-c2|c4')
     f.wait(lambda: 'processed: c4' in f.outputs['seg_a'], 5)
     old, new = f.status_of('r-c1'), f.status_of('r-c2')
     if [STATE.get(s.state) for s in old] == ['STARTED', 'DONE'] \
@@ -262,7 +306,7 @@ def main():
     f.wait(lambda: len(f.status_of('r-c2')) >= 2, 10)
     f.spin_for(0.5)
     f.outputs['seg_a'].clear()
-    f.send('seg_a', 'c5')
+    f.send('seg_a', 'r-c2|c5')
     f.spin_for(1.5)
     got = f.status_of('r-c2')
     if [STATE.get(s.state) for s in got] == ['STARTED', 'DONE'] \
@@ -291,9 +335,9 @@ def main():
     name = 'after Wiring: data on the new topic is processed, the old topic is not received'
     f.wait(lambda: f.data_pubs['rewired'].get_subscription_count() >= 1, 5)
     f.outputs['seg_a'].clear()
-    f.send('seg_a', 'OLD')
+    f.send('seg_a', 'r-2|OLD')
     f.spin_for(0.5)
-    f.send('rewired', 'NEW')
+    f.send('rewired', 'r-2|NEW')
     f.spin_for(1.0)
     f.command('r-2', 'seg_a', StepCommand.ONCE)
     f.wait(lambda: any(s.state == StepStatus.DONE for s in f.status_of('r-2')), 10)

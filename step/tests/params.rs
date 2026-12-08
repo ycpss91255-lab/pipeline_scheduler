@@ -8,7 +8,8 @@
 //! `scheduler.node` (e.g. `/vision/pipeline_scheduler`).
 
 use pipeline_scheduler_step::params::{
-    scheduler_topics, SchedulerTopics, PARAM_SCHEDULER_NODE, PARAM_STEP, PARAM_WIRING_ENABLED,
+    scheduler_topics, SchedulerTopics, PARAM_INPUT_BUFFER, PARAM_SCHEDULER_NODE, PARAM_STEP,
+    PARAM_WIRING_ENABLED,
 };
 
 #[test]
@@ -16,6 +17,8 @@ fn parameter_names() {
     assert_eq!(PARAM_STEP, "scheduler.step");
     assert_eq!(PARAM_WIRING_ENABLED, "scheduler.wiring.enabled");
     assert_eq!(PARAM_SCHEDULER_NODE, "scheduler.node");
+    // How many request_ids each paired input port keeps (> 0; no default).
+    assert_eq!(PARAM_INPUT_BUFFER, "scheduler.input_buffer");
 }
 
 #[test]

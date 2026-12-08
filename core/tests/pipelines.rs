@@ -13,17 +13,18 @@ fn two() -> Scheduler {
     .expect("valid pipelines")
 }
 
-fn cmd(id: &str, step: &str) -> Action {
-    Action::Command { request_id: id.into(), step: step.into(), mode: Mode::Once, params: vec![] }
+/// `timeout_ms` = what is left of the request's time when commanded.
+fn cmd(id: &str, step: &str, timeout_ms: u64) -> Action {
+    Action::Command { request_id: id.into(), step: step.into(), mode: Mode::Once, params: vec![], timeout_ms }
 }
 
 #[test]
 fn run_selects_the_named_pipeline() {
     let mut s = two();
     let out = s.handle(run_on("set_b", &[], 0, &[]), 0);
-    assert_eq!(out, vec![Action::Accepted { request_id: "r1".into() }, cmd("r1", "cam")]);
+    assert_eq!(out, vec![Action::Accepted { request_id: "r1".into() }, cmd("r1", "cam", 100)]);
     let out = s.handle(run_on("set_a", &[], 0, &[]), 0);
-    assert_eq!(out, vec![Action::Accepted { request_id: "r2".into() }, cmd("r2", "src")]);
+    assert_eq!(out, vec![Action::Accepted { request_id: "r2".into() }, cmd("r2", "src", 300)]);
 }
 
 #[test]
@@ -34,7 +35,7 @@ fn requests_on_different_pipelines_progress_independently() {
     let out = s.handle(status("r2", "cam", StepState::Done), 10);
     assert_eq!(finished_in(&out, "r2"), vec![Outcome::Completed]);
     let out = s.handle(status("r1", "src", StepState::Done), 20);
-    assert!(out.contains(&cmd("r1", "seg")), "{out:?}");
+    assert!(out.contains(&cmd("r1", "seg", 280)), "{out:?}");
     // a step name of another pipeline is unknown for this request
     assert!(s.handle(status("r1", "cam", StepState::Done), 30).is_empty());
 }

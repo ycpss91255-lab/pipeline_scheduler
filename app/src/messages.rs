@@ -18,6 +18,8 @@ pub struct StepCommandMsg {
     pub mode: u8,
     /// (key, value) pairs of diagnostic_msgs/KeyValue.
     pub params: Vec<(String, String)>,
+    /// How long the step may take (ms), saturating at `u32::MAX`.
+    pub timeout_ms: u32,
 }
 
 /// Run response fields.
@@ -48,11 +50,12 @@ pub fn mode_code(mode: Mode) -> u8 {
 /// `Some` for `Action::Command` only.
 pub fn step_command(action: &Action) -> Option<StepCommandMsg> {
     match action {
-        Action::Command { request_id, step, mode, params } => Some(StepCommandMsg {
+        Action::Command { request_id, step, mode, params, timeout_ms } => Some(StepCommandMsg {
             request_id: request_id.clone(),
             step: step.clone(),
             mode: mode_code(*mode),
             params: params.clone(),
+            timeout_ms: u32::try_from(*timeout_ms).unwrap_or(u32::MAX),
         }),
         _ => None,
     }

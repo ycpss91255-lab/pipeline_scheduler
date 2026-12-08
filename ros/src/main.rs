@@ -90,6 +90,7 @@ impl State {
             step: cmd.step,
             mode: cmd.mode,
             params: cmd.params.into_iter().map(|(key, value)| KeyValue { key, value }).collect(),
+            timeout_ms: cmd.timeout_ms,
         };
         if let Err(e) = self.command_pub.publish(msg) {
             log_error!(self.logger.throttle(ERROR_THROTTLE), "step_command: publish failed: {e}");

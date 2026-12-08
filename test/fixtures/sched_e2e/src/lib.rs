@@ -4,20 +4,26 @@
 //! scheduler's Wiring announcement moves them.
 //!
 //! Data and commands travel on different topics, so a command may arrive
-//! before the input it needs. Each input message serves one command, in
-//! order: a command takes the unused message if there is one, otherwise it
-//! waits up to [`INPUT_WAIT`] for the next. (std_msgs/String carries no
-//! request id, so pairing is by order; the test runs one request at a time.)
-//! On a ONCE command with its input the node turns it into an output with
-//! `transform(data, params)`, publishes it, prints
-//! `<name>: <request_id> params=<k=v,...> in=<data> out=<output>` on stdout
-//! and reports DONE; with no input within [`INPUT_WAIT`] it reports FAILED
-//! `input 'in' has no message`.
+//! before the input it needs. The integration package pairs them: data
+//! between steps is the string `<request_id>|<payload>` and the node gives
+//! the package the function that reads the request id ([`Input::Paired`]);
+//! an external input carries no request id and the newest message is used
+//! ([`Input::Latest`]). The package calls the command handler once the
+//! input is there, or reports FAILED when `StepCommand.timeout_ms` passes
+//! first.
+//!
+//! On a ONCE command the node turns the input payload into an output with
+//! `transform(payload, params)`, prints
+//! `<name>: <request_id> params=<k=v,...> in=<payload> out=<output>` on
+//! stdout, reports DONE and publishes `<request_id>|<output>`. A fake whose
+//! module.toml declares the request parameter `delay_out_ms` (fake_a only;
+//! a module reads only the keys it declares) publishes `n` ms after DONE
+//! when the request carries `delay_out_ms=<n>`, so the next step's command
+//! arrives before its input.
 
-use std::collections::VecDeque;
 use std::process::ExitCode;
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::time::Duration;
 
 use pipeline_scheduler_step::ros::{StepNode, StepRequest};
 use rclrs::*;
@@ -25,22 +31,32 @@ use ros_env::std_msgs::msg::String as StringMsg;
 
 pub type Transform = fn(&str, &[(String, String)]) -> String;
 
-/// How long a command waits for its input before it reports FAILED.
-pub const INPUT_WAIT: Duration = Duration::from_secs(5);
-/// How often waiting commands are checked against [`INPUT_WAIT`].
-const WAIT_CHECK: Duration = Duration::from_millis(100);
-const NO_INPUT: &str = "input 'in' has no message";
+/// How the fake's input port `in` is registered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Input {
+    /// From another step: paired by the request id in the data.
+    Paired,
+    /// External (no request id): the newest message.
+    Latest,
+}
 
-/// Input messages not used yet, or commands waiting for one (never both).
-#[derive(Default)]
-struct Queue {
-    unused: Option<String>,
-    waiting: VecDeque<(StepRequest, Instant)>,
+/// Request parameter: publish the output this many ms after DONE.
+pub const DELAY_PARAM: &str = "delay_out_ms";
+
+/// The request id of `<request_id>|<payload>` ("" if there is none).
+pub fn request_id_of(data: &str) -> String {
+    data.split_once('|').map(|(r, _)| r.to_string()).unwrap_or_default()
+}
+
+/// The payload of `<request_id>|<payload>` (all of it if there is no '|').
+pub fn payload_of(data: &str) -> &str {
+    data.split_once('|').map_or(data, |(_, p)| p)
 }
 
 /// Run fake module node `name` until it is stopped.
-pub fn main(name: &str, transform: Transform) -> ExitCode {
-    match run(name, transform) {
+/// `reads_delay`: the module declares [`DELAY_PARAM`] in `[request_params]`.
+pub fn main(name: &str, input: Input, reads_delay: bool, transform: Transform) -> ExitCode {
+    match run(name, input, reads_delay, transform) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("{name}: {e}");
@@ -60,57 +76,65 @@ fn data_qos() -> QoSProfile {
     QOS_PROFILE_DEFAULT.reliable().volatile().keep_last(10)
 }
 
-fn run(name: &str, transform: Transform) -> Result<(), Box<dyn std::error::Error>> {
+fn run(
+    name: &str,
+    input: Input,
+    reads_delay: bool,
+    transform: Transform,
+) -> Result<(), Box<dyn std::error::Error>> {
     let context = Context::default_from_env()?;
     let mut executor = context.create_basic_executor();
     let node = executor.create_node(name)?;
-    let input = string_param(&node, "topics.input.in")?;
+    let input_topic = string_param(&node, "topics.input.in")?;
     let output = string_param(&node, "topics.output.out")?;
 
     let step = StepNode::new(&node)?;
     let publisher = Arc::new(step.output::<StringMsg>("out", &output.get(), data_qos())?);
-    let queue: Arc<Mutex<Queue>> = Arc::default();
-    let process = {
-        let name = name.to_string();
-        Arc::new(move |req: StepRequest, data: String| {
-            let out = transform(&data, req.params());
-            let params: Vec<String> = req.params().iter().map(|(k, v)| format!("{k}={v}")).collect();
-            println!("{name}: {} params={} in={data} out={out}", req.request_id(), params.join(","));
-            match publisher.publish(StringMsg { data: out }) {
+    match input {
+        Input::Paired => step.paired_input::<StringMsg, _, _>(
+            "in",
+            &input_topic.get(),
+            data_qos(),
+            |m: &StringMsg| request_id_of(&m.data),
+            |_m: StringMsg| {},
+        )?,
+        Input::Latest => {
+            step.latest_input::<StringMsg, _>("in", &input_topic.get(), data_qos(), |_m: StringMsg| {})?
+        }
+    }
+
+    let name = name.to_string();
+    step.on_command(move |req: StepRequest| {
+        let Some(msg) = req.input::<StringMsg>("in") else {
+            req.failed("input 'in' missing although the package paired it");
+            return;
+        };
+        let data = payload_of(&msg.data).to_string();
+        let out = transform(&data, req.params());
+        let params: Vec<String> = req.params().iter().map(|(k, v)| format!("{k}={v}")).collect();
+        println!("{name}: {} params={} in={data} out={out}", req.request_id(), params.join(","));
+        let delay = req
+            .params()
+            .iter()
+            .filter(|_| reads_delay)
+            .find(|(k, _)| k == DELAY_PARAM)
+            .and_then(|(_, v)| v.parse::<u64>().ok())
+            .unwrap_or(0);
+        let msg = StringMsg { data: format!("{}|{out}", req.request_id()) };
+        if delay == 0 {
+            match publisher.publish(msg) {
                 Ok(()) => req.done(),
                 Err(e) => req.failed(&format!("output 'out': publish failed: {e}")),
             }
-        })
-    };
-    {
-        let (queue, process) = (Arc::clone(&queue), Arc::clone(&process));
-        step.input::<StringMsg, _>("in", &input.get(), data_qos(), move |msg: StringMsg| {
-            let mut q = queue.lock().unwrap();
-            match q.waiting.pop_front() {
-                Some((req, _)) => process(req, msg.data),
-                None => q.unused = Some(msg.data),
-            }
-        })?;
-    }
-    {
-        let queue = Arc::clone(&queue);
-        step.on_command(move |req: StepRequest| {
-            let mut q = queue.lock().unwrap();
-            match q.unused.take() {
-                Some(data) => process(req, data),
-                None => q.waiting.push_back((req, Instant::now() + INPUT_WAIT)),
-            }
-        });
-    }
-    let _wait_check = node.create_timer_repeating(WAIT_CHECK, move || {
-        let mut q = queue.lock().unwrap();
-        let now = Instant::now();
-        while q.waiting.front().is_some_and(|(_, until)| *until <= now) {
-            if let Some((req, _)) = q.waiting.pop_front() {
-                req.failed(NO_INPUT);
-            }
+        } else {
+            req.done();
+            let publisher = Arc::clone(&publisher);
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(delay));
+                let _ = publisher.publish(msg);
+            });
         }
-    })?;
+    });
 
     executor.spin(SpinOptions::default()).first_error()?;
     Ok(())

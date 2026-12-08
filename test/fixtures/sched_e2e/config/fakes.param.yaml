@@ -7,6 +7,7 @@
       node: /e2e/pipeline_scheduler
       wiring:
         enabled: true
+      input_buffer: 8
     topics:
       input:
         in: /e2e_unwired/a/in
@@ -19,6 +20,7 @@
       node: /e2e/pipeline_scheduler
       wiring:
         enabled: true
+      input_buffer: 8
     topics:
       input:
         in: /e2e_unwired/b/in

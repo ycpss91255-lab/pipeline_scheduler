@@ -265,8 +265,10 @@ impl Scheduler {
         let Some(req) = self.requests.get_mut(id) else {
             return;
         };
+        let time_left = req.deadline_at.saturating_sub(now);
         for s in &self.pipelines[req.pipeline].steps {
             if req.phases[&s.name] == Phase::Waiting && req.deps_settled(s) {
+                let timeout_ms = s.opts.timeout_ms.map_or(time_left, |t| t.min(time_left));
                 req.phases.insert(
                     s.name.clone(),
                     Phase::Running { commanded_at: now, since: now, started: false },
@@ -276,6 +278,7 @@ impl Scheduler {
                     step: s.name.clone(),
                     mode: Mode::Once,
                     params: req.params.clone(),
+                    timeout_ms,
                 });
             }
         }

@@ -12,8 +12,14 @@ fake_a (step a) and fake_b (step b) run as /e2e/fake_a and /e2e/fake_b.
 3. Calls /e2e/pipeline_scheduler/run (pipeline chain, params level=3) and
    writes the request id to <request_id_file>.
 4. Checks ~/action_log (a STARTED, a DONE, b STARTED, b DONE), the data on
-   the announced topics, nothing on the layers 1-3 topics, and that the
-   scheduler neither publishes nor subscribes any data topic (D44).
+   the announced topics (`<request_id>|<payload>` between steps), nothing on
+   the layers 1-3 topics, and that the scheduler neither publishes nor
+   subscribes any data topic (D44).
+5. StepCommand.timeout_ms = min(step timeout_ms, request time left): a gets
+   the pipeline's 10000 (no step timeout, deadline_ms 0), b its own 5000.
+6. Command before data: a second Run with delay_out_ms=1500 makes fake_a
+   publish 1.5 s after its DONE, so b is commanded before its input
+   arrives; the integration package waits for it and b still ends DONE.
 
 Prints `ok:` / `FAIL:` lines; exit 1 if any check failed.
 """
@@ -25,7 +31,7 @@ import rclpy
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 
 from diagnostic_msgs.msg import KeyValue
-from pipeline_scheduler_msgs.msg import StepStatus
+from pipeline_scheduler_msgs.msg import StepCommand, StepStatus
 from pipeline_scheduler_msgs.srv import Run
 from std_msgs.msg import String
 
@@ -83,6 +89,8 @@ def main(rid_file):
         node.create_subscription(String, topic, lambda m, t=topic: seen[t].append(m.data), qos(10))
     log = []
     node.create_subscription(StepStatus, f"{SCHED}/action_log", log.append, qos(100))
+    commands = []
+    node.create_subscription(StepCommand, f"{SCHED}/step_command", commands.append, qos(10))
 
     # 2. Wiring in effect
     def wired():
@@ -110,21 +118,28 @@ def main(rid_file):
         return 1
     # wait_for_service only sees the request side; let the response side match too.
     spin_until(node, lambda: False, 0.5)
-    future = client.call_async(Run.Request(pipeline="chain", deadline_ms=0,
-                                           params=[KeyValue(key="level", value="3")]))
-    rclpy.spin_until_future_complete(node, future, timeout_sec=10)
-    res = future.result() if future.done() else None
-    if res is None or not res.accepted or not res.request_id:
-        fail(f"Run chain level=3: want accepted with a request id, got {res}")
+
+    def run(params):
+        future = client.call_async(Run.Request(pipeline="chain", deadline_ms=0,
+                                               params=[KeyValue(key=k, value=v) for k, v in params]))
+        rclpy.spin_until_future_complete(node, future, timeout_sec=10)
+        res = future.result() if future.done() else None
+        if res is None or not res.accepted or not res.request_id:
+            fail(f"Run chain {params}: want accepted with a request id, got {res}")
+            return None
+        return res.request_id
+
+    rid = run([("level", "3")])
+    if rid is None:
         return 1
-    rid = res.request_id
     with open(rid_file, "w", encoding="utf-8") as f:
         f.write(rid + "\n")
     ok(f"Run accepted, request_id {rid}")
 
     # 4. checks
-    def mine():
-        return [(m.step, m.state) for m in log if m.request_id == rid]
+    def mine(r=None):
+        r = r or rid
+        return [(m.step, m.state) for m in log if m.request_id == r]
 
     spin_until(node, lambda: len(mine()) >= 4, 15)
     spin_until(node, lambda: False, 1)  # nothing extra arrives
@@ -134,14 +149,21 @@ def main(rid_file):
     else:
         fail(f"~/action_log for {rid}: want {want}, got {mine()}")
 
-    if WANT_A in seen[A_OUT]:
-        ok(f"a's output on the announced topic {A_OUT}: {WANT_A}")
+    if f"{rid}|{WANT_A}" in seen[A_OUT]:
+        ok(f"a's output on the announced topic {A_OUT}: {rid}|{WANT_A}")
     else:
-        fail(f"{A_OUT}: want {WANT_A!r}, got {seen[A_OUT]}")
-    if WANT_B in seen[B_OUT]:
-        ok(f"b processed a's output, on {B_OUT}: {WANT_B}")
+        fail(f"{A_OUT}: want {rid}|{WANT_A!r}, got {seen[A_OUT]}")
+    if f"{rid}|{WANT_B}" in seen[B_OUT]:
+        ok(f"b processed a's output, on {B_OUT}: {rid}|{WANT_B}")
     else:
-        fail(f"{B_OUT}: want {WANT_B!r}, got {seen[B_OUT]}")
+        fail(f"{B_OUT}: want {rid}|{WANT_B!r}, got {seen[B_OUT]}")
+
+    # 5. StepCommand.timeout_ms
+    got = {c.step: c.timeout_ms for c in commands if c.request_id == rid}
+    if got == {"a": 10000, "b": 5000}:
+        ok("StepCommand.timeout_ms: a 10000 (request time), b 5000 (its own timeout_ms)")
+    else:
+        fail(f"StepCommand.timeout_ms for {rid}: want {{'a': 10000, 'b': 5000}}, got {got}")
     noisy = {t: v for t, v in seen.items() if t in UNWIRED and v}
     if noisy:
         fail(f"data on layers 1-3 topics (Wiring not used): {noisy}")
@@ -158,6 +180,22 @@ def main(rid_file):
         fail(f"scheduler publishes or subscribes data topics {touched} (D44)")
     else:
         ok("scheduler is on no data topic (D44)")
+
+    # 6. command before data: a's output reaches b 1.5 s after b's command
+    rid2 = run([("level", "3"), ("delay_out_ms", "1500")])
+    if rid2 is not None:
+        spin_until(node, lambda: len(mine(rid2)) >= 4, 15)
+        spin_until(node, lambda: False, 0.5)
+        recs = [m for m in log if m.request_id == rid2]
+        got = [(m.step, m.state) for m in recs]
+        b_done = [m for m in recs if m.step == "b" and m.state == DONE]
+        if got == want and b_done and b_done[0].duration_ms >= 1000 \
+                and f"{rid2}|{WANT_B}" in seen[B_OUT]:
+            ok("command before data: b waits for its input (>= 1 s) and ends DONE with the right data")
+        else:
+            fail(f"command before data ({rid2}): want {want} with b DONE after >= 1000 ms and "
+                 f"{rid2}|{WANT_B} on {B_OUT}; got {[(m.step, m.state, m.detail, m.duration_ms) for m in recs]} "
+                 f"b.out={seen[B_OUT]}")
 
     node.destroy_node()
     rclpy.try_shutdown()

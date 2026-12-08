@@ -53,11 +53,11 @@ fi
 consumer="$WS/msgs_rust_consumer"
 rm -rf "$consumer"
 cp -a test/fixtures/msgs_rust_consumer "$consumer"
-expected="cmd=r-000042/seg_a/1 param=storage_level=2 entry=seg_a.frame->/vision/vision_v1/src/frame status=3/input 'image' has no message/12ms/1796745600"
+expected="cmd=r-000042/seg_a/1/1500ms param=storage_level=2 entry=seg_a.frame->/vision/vision_v1/src/frame status=3/input 'image' has no message/12ms/1796745600"
 if out=$(cargo run --quiet --manifest-path "$consumer/Cargo.toml" \
            --target-dir "$WS/target" 2>&1); then
   if [[ $out == "$expected" ]]; then
-    pass "use ros_env::$PKG::msg::{StepCommand, StepStatus, Wiring} compiles; params / WiringEntry.step readable"
+    pass "use ros_env::$PKG::msg::{StepCommand, StepStatus, Wiring} compiles; params / WiringEntry.step / timeout_ms readable"
   else
     fail "consumer output differs"; echo "  got:      $out"; echo "  expected: $expected"
   fi

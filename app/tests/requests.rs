@@ -15,7 +15,7 @@ fn accepted(id: &str) -> Action {
 }
 
 fn command(id: &str) -> Action {
-    Action::Command { request_id: id.into(), step: "a".into(), mode: Mode::Once, params: vec![] }
+    Action::Command { request_id: id.into(), step: "a".into(), mode: Mode::Once, params: vec![], timeout_ms: 1000 }
 }
 
 fn finished(id: &str) -> Action {
