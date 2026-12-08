@@ -4,8 +4,8 @@
 //!
 //! ```ignore
 //! let step = StepNode::new(&node)?;                      // scheduler.* parameters
-//! step.input::<Msg, _>("data", &input_topic, qos, |m: Msg| { /* store */ })?;
-//! let out = step.output::<Msg>("data", &output_topic, qos)?;
+//! step.input::<Msg, _>("in", &input_topic, qos, |m: Msg| { /* store */ })?;
+//! let out = step.output::<Msg>("out", &output_topic, qos)?; // names unique (G8)
 //! step.on_command(move |req: StepRequest| {
 //!     // ... run once, publish with out.publish(..) ...
 //!     req.done();                                        // or req.failed("why")
@@ -30,7 +30,7 @@ use rclrs::{
 };
 use rclrs::rosidl_runtime_rs::Message;
 use ros_env::diagnostic_msgs::msg::KeyValue;
-use ros_env::pipeline_scheduler_msgs::msg::{StepCommand, StepStatus, Wiring};
+use ros_env::pipeline_scheduler_msgs::msg::{StepCommand, StepStatus, Wiring, WiringEntry};
 
 use crate::command::{Action, Command, Dispatcher, Outcome};
 use crate::params::{scheduler_topics, PARAM_SCHEDULER_NODE, PARAM_STEP, PARAM_WIRING_ENABLED};
@@ -331,27 +331,13 @@ impl Shared {
     }
 
     fn publish(&self, status: Status) {
-        let (sec, nanosec) = status.stamp_parts();
-        let mut msg = StepStatus::default();
-        msg.request_id = status.request_id;
-        msg.step = status.step;
-        msg.state = status.state.code();
-        msg.detail = status.detail;
-        msg.duration_ms = status.duration_ms;
-        msg.stamp.sec = sec;
-        msg.stamp.nanosec = nanosec;
-        if let Err(e) = self.status_pub.publish(msg) {
+        if let Err(e) = self.status_pub.publish(StepStatus::from(status)) {
             log_error!(self.node.logger(), "step_status: publish failed: {e}");
         }
     }
 
     fn on_command(self: &Arc<Self>, msg: StepCommand) {
-        let cmd = Command {
-            request_id: msg.request_id,
-            step: msg.step,
-            mode: msg.mode,
-            params: msg.params.into_iter().map(|KeyValue { key, value }| (key, value)).collect(),
-        };
+        let cmd = Command::from(msg);
         let now = self.now();
         // The dispatcher lock is not held while node code runs: a handler
         // may finish its request at once.
@@ -393,11 +379,7 @@ impl Shared {
     }
 
     fn on_wiring(&self, msg: Wiring) {
-        let table: Vec<Entry> = msg
-            .entries
-            .into_iter()
-            .map(|e| Entry { step: e.step, port: e.port, topic: e.topic })
-            .collect();
+        let table: Vec<Entry> = msg.entries.into_iter().map(Entry::from).collect();
         let mut ports = self.ports.lock().unwrap();
         let changes = ports.state.apply(&table);
         ports.table = table;
@@ -450,6 +432,41 @@ impl Ports {
             .get_mut(&(dir, port.to_string()))
             .ok_or_else(|| format!("{dir:?} port '{port}' is not registered"))?;
         rebuild(node, topic).map_err(|e| format!("{dir:?} port '{port}' on '{topic}': {e}"))
+    }
+}
+
+// Message conversions, also usable by a node that drives the pure logic
+// (crate::command / status / wiring) without StepNode.
+
+impl From<StepCommand> for Command {
+    fn from(msg: StepCommand) -> Self {
+        Command {
+            request_id: msg.request_id,
+            step: msg.step,
+            mode: msg.mode,
+            params: msg.params.into_iter().map(|KeyValue { key, value }| (key, value)).collect(),
+        }
+    }
+}
+
+impl From<Status> for StepStatus {
+    fn from(status: Status) -> Self {
+        let (sec, nanosec) = status.stamp_parts();
+        let mut msg = StepStatus::default();
+        msg.request_id = status.request_id;
+        msg.step = status.step;
+        msg.state = status.state.code();
+        msg.detail = status.detail;
+        msg.duration_ms = status.duration_ms;
+        msg.stamp.sec = sec;
+        msg.stamp.nanosec = nanosec;
+        msg
+    }
+}
+
+impl From<WiringEntry> for Entry {
+    fn from(e: WiringEntry) -> Self {
+        Entry { step: e.step, port: e.port, topic: e.topic }
     }
 }
 
