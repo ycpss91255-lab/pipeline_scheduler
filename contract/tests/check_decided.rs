@@ -271,15 +271,106 @@ fn wire_topic_override_is_used() {
     assert_eq!(topics[3], "/vision/demo/seg_b/mask");
 }
 
+// One output port has exactly one topic (ps-lead, round 2): every wire from the
+// same output must agree on its topic (all the same override, or none).
+
+const W0: &str = "from = \"src.frame\"\nto   = \"seg_a.image\"";
+const W1: &str = "from = \"src.frame\"\nto   = \"seg_b.image\"";
+
+/// CONFIG with wire 0 / wire 1 (both from src.frame) given these topics.
+fn fan_out_topics(t0: Option<&str>, t1: Option<&str>) -> String {
+    let mut text = CONFIG.to_string();
+    for (w, t) in [(W0, t0), (W1, t1)] {
+        if let Some(t) = t {
+            assert!(text.contains(w), "fixture must contain {w:?}");
+            text = text.replace(w, &format!("{w}\ntopic = \"{t}\""));
+        }
+    }
+    text
+}
+
+fn topic_conflict(errs: &[WiringError]) -> (String, String, Vec<Option<String>>) {
+    let hits: Vec<_> = errs
+        .iter()
+        .filter_map(|e| match e {
+            WiringError::ConflictingTopics { step, port, topics } => {
+                let mut topics = topics.clone();
+                topics.sort();
+                Some((step.clone(), port.clone(), topics))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(hits.len(), 1, "expected one ConflictingTopics: {errs:?}");
+    hits.into_iter().next().unwrap()
+}
+
 #[test]
-fn fan_out_override_only_changes_that_wire() {
-    let text = replaced(
-        "from = \"src.frame\"\nto   = \"seg_b.image\"",
-        "from = \"src.frame\"\nto   = \"seg_b.image\"\ntopic = \"/custom/frame_b\"",
+fn fan_out_with_one_overridden_wire_is_conflict() {
+    // `None` stands for "no override" (the default topic; ns is not known to check_wiring).
+    let errs = errors(&fan_out_topics(None, Some("/custom/frame_b")));
+    assert_eq!(errs.len(), 1, "{errs:?}");
+    assert_eq!(
+        topic_conflict(&errs),
+        ("src".into(), "frame".into(), vec![None, Some("/custom/frame_b".into())])
     );
-    let topics = wire_topics(&cfg(&text), NS);
-    assert_eq!(topics[0], "/vision/demo/src/frame");
-    assert_eq!(topics[1], "/custom/frame_b");
+    let msg = errs[0].to_string();
+    for needle in ["src", "frame", "/custom/frame_b"] {
+        assert!(msg.contains(needle), "{msg:?} should mention {needle:?}");
+    }
+}
+
+#[test]
+fn fan_out_with_different_overrides_is_conflict() {
+    let errs = errors(&fan_out_topics(Some("/custom/a"), Some("/custom/b")));
+    assert_eq!(errs.len(), 1, "{errs:?}");
+    assert_eq!(
+        topic_conflict(&errs),
+        (
+            "src".into(),
+            "frame".into(),
+            vec![Some("/custom/a".into()), Some("/custom/b".into())]
+        )
+    );
+    let msg = errs[0].to_string();
+    for needle in ["src", "frame", "/custom/a", "/custom/b"] {
+        assert!(msg.contains(needle), "{msg:?} should mention {needle:?}");
+    }
+}
+
+#[test]
+fn fan_out_with_same_override_passes() {
+    let config = cfg(&fan_out_topics(Some("/custom/frame"), Some("/custom/frame")));
+    assert_eq!(check_wiring(&config, &modules()), Ok(()));
+    let topics = wire_topics(&config, NS);
+    assert_eq!(topics[0], "/custom/frame");
+    assert_eq!(topics[1], "/custom/frame");
+    let table = wiring_table(&config, NS);
+    let hits: Vec<_> = table.iter().filter(|e| e.step == "src" && e.port == "frame").collect();
+    assert_eq!(hits, vec![&entry("src", "frame", "/custom/frame")], "{table:?}");
+    assert!(table.contains(&entry("seg_a", "image", "/custom/frame")), "{table:?}");
+    assert!(table.contains(&entry("seg_b", "image", "/custom/frame")), "{table:?}");
+}
+
+#[test]
+fn fan_out_without_override_passes_with_one_table_entry() {
+    let config = cfg(CONFIG);
+    assert_eq!(check_wiring(&config, &modules()), Ok(()));
+    let table = wiring_table(&config, NS);
+    let hits: Vec<_> = table.iter().filter(|e| e.step == "src" && e.port == "frame").collect();
+    assert_eq!(hits, vec![&entry("src", "frame", "/vision/demo/src/frame")], "{table:?}");
+}
+
+#[test]
+fn display_of_conflicting_topics_marks_default() {
+    let msg = WiringError::ConflictingTopics {
+        step: "s".into(),
+        port: "p".into(),
+        topics: vec![None, Some("/x".into())],
+    }
+    .to_string();
+    assert!(msg.contains("s") && msg.contains("p") && msg.contains("/x"), "{msg:?}");
+    assert!(msg.contains("default"), "no-override wire should show as default: {msg:?}");
 }
 
 // ---- G3: wiring table ----------------------------------------------------------------
