@@ -1,5 +1,18 @@
-//! `StepCommand` handling (doc/contract.md 1.2): a node keeps only the
-//! commands for its own step (`scheduler.step`) and tracks its run mode.
+//! `StepCommand` handling (doc/contract.md 1.2). A node keeps only the
+//! commands for its own step (`scheduler.step`). The dispatcher keeps one
+//! run per request and returns the `StepStatus`es to publish, so the ROS
+//! layer does no bookkeeping of its own:
+//! - ONCE: STARTED now; DONE / FAILED / TIMEOUT when the node finishes it
+//!   ([`Dispatcher::finish`]). Several ONCE requests run side by side.
+//! - CONTINUOUS: STARTED under the starting request_id (G6). A new
+//!   CONTINUOUS ends the old run with DONE and restarts under the new id;
+//!   STOP reports DONE for it; ONCE meanwhile fails.
+//! - mode 0 / unknown for this step: FAILED `invalid mode <n>`.
+//! - STOP while idle or while only ONCE runs: ignored.
+
+use std::time::Duration;
+
+use crate::status::{Status, StepRun};
 
 /// Run mode of a `StepCommand`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,14 +48,15 @@ pub struct Command {
 pub enum Action {
     /// Not for this node (other step), or nothing to do.
     Ignore,
-    /// A command for this step that cannot be carried out; the reason.
+    /// A command for this step that cannot be carried out; the reason
+    /// (already reported as FAILED).
     Invalid(String),
-    /// Run the step once for `request_id`.
+    /// Run the step once for `request_id`, then [`Dispatcher::finish`] it.
     RunOnce {
         request_id: String,
         params: Vec<(String, String)>,
     },
-    /// Keep running; every iteration reports under `request_id` (G6).
+    /// Keep running; every iteration belongs to `request_id` (G6).
     StartContinuous {
         request_id: String,
         params: Vec<(String, String)>,
@@ -51,18 +65,27 @@ pub enum Action {
     Stop,
 }
 
+/// How the node finished a ONCE request.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum State {
-    Idle,
-    Once(String),
-    Continuous(String),
+pub enum Outcome {
+    Done,
+    Failed(String),
+    Timeout(String),
 }
 
-/// Command filter and mode state machine of one step.
+/// The result of one command: what to do, and the statuses to publish (in order).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Handled {
+    pub action: Action,
+    pub statuses: Vec<Status>,
+}
+
+/// Command filter and run bookkeeping of one step.
 #[derive(Debug, Clone)]
 pub struct Dispatcher {
     step: String,
-    state: State,
+    once: Vec<StepRun>,
+    continuous: Option<StepRun>,
 }
 
 impl Dispatcher {
@@ -70,61 +93,86 @@ impl Dispatcher {
     pub fn new(step: &str) -> Self {
         Self {
             step: step.to_string(),
-            state: State::Idle,
+            once: Vec::new(),
+            continuous: None,
         }
     }
 
-    /// Handle one command and say what to do.
-    pub fn on_command(&mut self, cmd: Command) -> Action {
+    /// Handle one command received at `now`.
+    pub fn on_command(&mut self, cmd: Command, now: Duration) -> Handled {
         if cmd.step != self.step {
-            return Action::Ignore;
+            return handled(Action::Ignore, vec![]);
         }
         let Some(mode) = Mode::from_msg(cmd.mode) else {
-            return Action::Invalid(format!("invalid mode {}", cmd.mode));
+            return self.reject(&cmd.request_id, format!("invalid mode {}", cmd.mode), now);
         };
-        match (mode, &self.state) {
-            (Mode::Once, State::Continuous(id)) => Action::Invalid(format!(
-                "mode ONCE while running CONTINUOUS for request {id}"
-            )),
-            (Mode::Once, _) => {
-                self.state = State::Once(cmd.request_id.clone());
-                Action::RunOnce {
+        match mode {
+            Mode::Once if self.continuous.is_some() => {
+                self.reject(&cmd.request_id, "step is running continuously".into(), now)
+            }
+            Mode::Once => {
+                let (run, started) = StepRun::start(&cmd.request_id, &self.step, now);
+                self.once.push(run);
+                let action = Action::RunOnce {
                     request_id: cmd.request_id,
                     params: cmd.params,
-                }
+                };
+                handled(action, vec![started])
             }
-            (Mode::Continuous, _) => {
-                self.state = State::Continuous(cmd.request_id.clone());
-                Action::StartContinuous {
+            Mode::Continuous => {
+                let mut statuses: Vec<Status> =
+                    self.continuous.take().map(|old| old.done(now)).into_iter().collect();
+                let (run, started) = StepRun::start(&cmd.request_id, &self.step, now);
+                self.continuous = Some(run);
+                statuses.push(started);
+                let action = Action::StartContinuous {
                     request_id: cmd.request_id,
                     params: cmd.params,
-                }
+                };
+                handled(action, statuses)
             }
-            (Mode::Stop, State::Continuous(_)) => {
-                self.state = State::Idle;
-                Action::Stop
-            }
-            (Mode::Stop, _) => Action::Ignore,
+            Mode::Stop => match self.continuous.take() {
+                Some(run) => handled(Action::Stop, vec![run.done(now)]),
+                None => handled(Action::Ignore, vec![]),
+            },
         }
     }
 
-    /// The ONCE run has reported DONE / FAILED / TIMEOUT: back to idle.
-    pub fn once_finished(&mut self) {
-        if matches!(self.state, State::Once(_)) {
-            self.state = State::Idle;
-        }
+    /// The node finished ONCE request `request_id` at `now`: its status, or
+    /// `None` if that request is not running (unknown or already finished).
+    pub fn finish(&mut self, request_id: &str, outcome: Outcome, now: Duration) -> Option<Status> {
+        let i = self.once.iter().position(|r| r.request_id() == request_id)?;
+        let run = self.once.remove(i);
+        Some(match outcome {
+            Outcome::Done => run.done(now),
+            Outcome::Failed(reason) => run.failed(now, &reason),
+            Outcome::Timeout(reason) => run.timeout(now, &reason),
+        })
     }
 
-    /// The request the step is running for, if any.
-    pub fn active_request(&self) -> Option<&str> {
-        match &self.state {
-            State::Idle => None,
-            State::Once(id) | State::Continuous(id) => Some(id),
-        }
+    /// Running ONCE requests, in arrival order.
+    pub fn once_requests(&self) -> Vec<&str> {
+        self.once.iter().map(StepRun::request_id).collect()
+    }
+
+    /// The request the CONTINUOUS run belongs to, if any.
+    pub fn continuous_request(&self) -> Option<&str> {
+        self.continuous.as_ref().map(StepRun::request_id)
     }
 
     /// Whether the step is in CONTINUOUS mode.
     pub fn is_continuous(&self) -> bool {
-        matches!(self.state, State::Continuous(_))
+        self.continuous.is_some()
     }
+
+    /// A command that cannot run: FAILED at once with `reason`.
+    fn reject(&self, request_id: &str, reason: String, now: Duration) -> Handled {
+        let (run, _) = StepRun::start(request_id, &self.step, now);
+        let failed = run.failed(now, &reason);
+        handled(Action::Invalid(reason), vec![failed])
+    }
+}
+
+fn handled(action: Action, statuses: Vec<Status>) -> Handled {
+    Handled { action, statuses }
 }
