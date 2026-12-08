@@ -21,7 +21,8 @@ pub enum StepState {
 pub enum Outcome {
     Completed,
     TimedOut,
-    /// A step reported FAILED; downstream steps are not commanded.
+    /// A module reported FAILED or TIMEOUT for a step; downstream steps are
+    /// not commanded (interim rule).
     Failed,
 }
 
@@ -32,7 +33,7 @@ pub struct LogRecord {
     pub step: String,
     pub state: StepState,
     pub duration_ms: u64,
-    /// Why the step failed; empty unless FAILED.
+    /// The module's reason, for module-reported FAILED / TIMEOUT; otherwise empty.
     pub detail: String,
 }
 
@@ -51,7 +52,7 @@ pub struct StepStatus {
     pub request_id: String,
     pub step: String,
     pub state: StepState,
-    /// Why the step failed; empty unless FAILED.
+    /// Why the step failed / timed out (read for FAILED and TIMEOUT only).
     pub detail: String,
 }
 

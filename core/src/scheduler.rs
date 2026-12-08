@@ -68,16 +68,18 @@ impl Scheduler {
         })
     }
 
-    /// Earliest absolute deadline among requests in flight, so the outer layer
-    /// knows when to send the next Tick; None if no request has a deadline.
+    /// Earliest absolute deadline (same clock as `now_ms`) among requests in
+    /// flight, so the outer layer knows when to send the next [`Event::Tick`];
+    /// None if no request in flight has a deadline. Re-read after every `handle`.
     pub fn next_deadline(&self) -> Option<u64> {
         self.requests.values().filter_map(|r| r.deadline_at).min()
     }
 
     /// Handle one event at time `now_ms`; returns the actions to perform, in order.
     ///
-    /// Deadlines are checked first (D30), so a status arriving at or after its
-    /// request's deadline is ignored and the request times out instead.
+    /// Deadlines are checked first (D30): every request whose deadline is
+    /// `<= now_ms` times out before the event is applied, so a status arriving
+    /// at or after its request's deadline is ignored.
     pub fn handle(&mut self, event: Event, now_ms: u64) -> Vec<Action> {
         let mut out = Vec::new();
         self.expire(now_ms, &mut out);
@@ -106,17 +108,15 @@ impl Scheduler {
             }
         };
         out.push(Action::Accepted { request_id: id.clone() });
-        let phases = self.initial_phases(&id, &needed, out);
-        self.requests.insert(
-            id.clone(),
-            Request {
-                deadline_at: req.deadline_ms.map(|d| now.saturating_add(d)),
-                phases,
-            },
-        );
+        let request = Request {
+            deadline_at: req.deadline_ms.map(|d| now.saturating_add(d)),
+            phases: self.initial_phases(&id, &needed, out),
+        };
         // A deadline already passed on arrival (e.g. Some(0)) times out at
         // once: no step is ever commanded.
-        if self.requests[&id].is_expired(now) {
+        let expired = request.is_expired(now);
+        self.requests.insert(id.clone(), request);
+        if expired {
             self.time_out(id, now, out);
         } else {
             self.advance(&id, now, out);
