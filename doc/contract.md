@@ -71,7 +71,7 @@ ros2 service call /pipeline_scheduler/run pipeline_scheduler_msgs/srv/Run \
 | `step` | `string` | 步驟名稱（`config.toml` 的 `[[step]].name`）。所有步驟共用一個 topic，node 只處理 `step` 等於自己參數 `scheduler.step` 的訊息 |
 | `mode` | `uint8` | `ONCE=1`：跑一次；`CONTINUOUS=2`：持續跑；`STOP=3`：停止；`0`＝未設定（無效訊息） |
 | `params` | `diagnostic_msgs/KeyValue[]` | `Run.params` 原樣轉送。模組只讀自己 `[request_params]` 宣告的 key |
-| `timeout_ms` | `uint32` | 這一步允許的時間（毫秒）＝ min(該步 `timeout_ms`, 請求剩餘時間)，由排程器填。`ONCE` 等待輸入配對最多這麼久（見 5.3）；`0`＝不等待（輸入已到齊就執行，否則立即 `FAILED`）。`CONTINUOUS`／`STOP` 不使用 |
+| `timeout_ms` | `uint32` | 這一步允許的時間（毫秒）＝ min(該步 `timeout_ms`（有寫時）, 請求剩餘時間＝期限 − 送出當下)，由排程器在送出指令時計算；排程器送出的值一定大於 0（到期限時請求先判逾時，不再送指令），超過 `uint32` 上限時取上限。`ONCE` 等待輸入配對最多這麼久（見 5.3）；`0`＝不等待（輸入已到齊就執行，否則立即 `FAILED`）。`CONTINUOUS`／`STOP` 不使用 |
 
 ```text
 # msg/StepCommand.msg
@@ -710,11 +710,12 @@ step.on_continuous(
 | 沒註冊 `on_command` 時收到 `ONCE` | 同上（`STARTED` 後 `FAILED dropped without result`） |
 | `CONTINUOUS` | 以啟動它的 `request_id` 回報 `STARTED`（G6），再呼叫 `on_continuous` 的 `start`；node 持續處理直到 `stop` |
 | 沒註冊 `on_continuous` 時收到 `CONTINUOUS` | 照樣回報 `STARTED`／`DONE`，但 node 不會做任何處理 |
+| 有 `ONCE` 還在等輸入（5.3）時收 `CONTINUOUS` | 每個等待中的 `ONCE` 依到達順序回報 `FAILED`，detail `step switched to continuous`，之後它的輸入不再觸發它、也不會逾時；然後才處理 `CONTINUOUS`（回報 `STARTED`）。已拿到輸入、node 正在執行的 `ONCE` 不受影響，照 node 的結果結束 |
 | `CONTINUOUS` 執行中再收 `CONTINUOUS` | 依序：`stop(舊 request_id)`、舊的回報 `DONE`、新的回報 `STARTED`、`start(新的)` |
 | `CONTINUOUS` 執行中收 `ONCE` | 該 `ONCE` 回報 `FAILED`，detail `step is running continuously`；持續模式不受影響 |
 | `CONTINUOUS` 執行中收 `STOP` | 呼叫 `stop`，再回報 `DONE`（耗時從 `STARTED` 起算） |
 | `CONTINUOUS` 執行中 node 自己處理出錯 | **不回報 `FAILED`**，持續模式繼續；node 自行寫 log（ROS logging）。持續模式只在 `STOP` 或新的 `CONTINUOUS` 時以 `DONE` 結束 |
-| 閒置或只有 `ONCE` 執行中收 `STOP` | 忽略 |
+| 閒置或只有 `ONCE` 執行中收 `STOP` | 忽略；等待輸入中的 `ONCE` 不會被取消，輸入到齊後照常執行 |
 
 狀態（`StepStatus`）：`duration_ms` 取整毫秒；時鐘倒退時為 0；超過 `uint32` 上限時取上限。`stamp` 是 node 的 ROS 時鐘。`failed`、`timeout` 的原因為空字串時，detail 分別填 `failed`、`timeout`。
 
@@ -745,6 +746,8 @@ step.on_continuous(
 4. 等待上限是 `StepCommand.timeout_ms`，從收到指令起算；期限那一刻才到的輸入算太晚。到期仍未到齊 → `FAILED`（detail 見 5.2）。`timeout_ms = 0`：不等待，到齊就執行，否則立即 `FAILED`。
 5. `CONTINUOUS` 不配對、不等待：有資料就處理（`paired_input`／`latest_input` 的 callback 收到每一則訊息）。
 6. 沒有配對或外部 port 的 node：`ONCE` 立即執行。
+
+`StepRequest::input::<T>(port)`：回傳該 port 給這個請求的輸入（配對 port 是這個請求的那筆，外部輸入是最新一則）。port 不是 `paired_input`／`latest_input` 註冊的（未註冊，或以 `input` 註冊的不配對 port），或 `T` 與該 port 的訊息型別不符時，回 `None`。
 
 純邏輯在 `inputs` 模組（`InputBuffer`，時間由呼叫端傳入，可用假時鐘測試）。
 

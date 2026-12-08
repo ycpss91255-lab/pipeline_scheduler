@@ -224,6 +224,13 @@ impl<T: Clone> InputBuffer<T> {
         due.into_iter().map(|(_, m)| m).collect()
     }
 
+    /// Stop waiting for every waiting request (CONTINUOUS arrived); returns
+    /// their request_ids in arrival order. Their inputs no longer complete
+    /// them and they do not expire. Inputs already kept stay.
+    pub fn cancel_waiting(&mut self) -> Vec<String> {
+        self.waiting.drain(..).map(|w| w.request_id).collect()
+    }
+
     /// The earliest deadline of a request not reported yet.
     pub fn next_deadline(&self) -> Option<Duration> {
         let waiting = self.waiting.iter().map(|w| w.deadline);

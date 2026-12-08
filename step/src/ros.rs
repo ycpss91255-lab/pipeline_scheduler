@@ -37,7 +37,7 @@ use rclrs::rosidl_runtime_rs::Message;
 use ros_env::diagnostic_msgs::msg::KeyValue;
 use ros_env::pipeline_scheduler_msgs::msg::{StepCommand, StepStatus, Wiring, WiringEntry};
 
-use crate::command::{Action, Command, Dispatcher, Outcome};
+use crate::command::{Action, Command, Dispatcher, Mode, Outcome, SWITCHED_TO_CONTINUOUS};
 use crate::inputs::{InputBuffer, InputKind, Missing, Pairing, Ready};
 use crate::params::{
     scheduler_topics, PARAM_INPUT_BUFFER, PARAM_SCHEDULER_NODE, PARAM_STEP, PARAM_WIRING_ENABLED,
@@ -120,9 +120,7 @@ struct Shared {
     continuous: Mutex<Option<(StartHook, StopHook)>>,
     ports: Mutex<Ports>,
     /// Inputs kept for pairing and the ONCE requests waiting for them.
-    inputs: Mutex<InputBuffer<AnyInput>>,
-    /// `StepCommand.params` of the waiting ONCE requests, in arrival order.
-    pending: Mutex<Vec<(String, Vec<(String, String)>)>>,
+    kept: Mutex<Kept>,
     _params: (
         MandatoryParameter<Arc<str>>,
         MandatoryParameter<Arc<str>>,
@@ -175,8 +173,7 @@ impl StepNode {
                 state: WiringState::new(&step, enabled, PortTopics::default()),
                 rebuild: HashMap::new(),
             }),
-            inputs: Mutex::new(inputs),
-            pending: Mutex::new(Vec::new()),
+            kept: Mutex::new(Kept { buffer: inputs, params: Vec::new() }),
             _params: (step_param, sched_param, enabled_param, buffer_param),
         });
 
@@ -291,13 +288,16 @@ impl StepNode {
                 shared.on_input(&name, &rid, kept);
             }
         });
-        self.subscribe(port, topic, qos, on_msg)?;
+        // Known to the buffer before any message can arrive on it.
+        self.shared.ports.lock().unwrap().check_free(port)?;
         self.shared
-            .inputs
+            .kept
             .lock()
             .unwrap()
+            .buffer
             .add_port(port, kind)
-            .map_err(|e| StepError(e.to_string()))
+            .map_err(|e| StepError(e.to_string()))?;
+        self.subscribe(port, topic, qos, on_msg)
     }
 
     fn subscribe<T: Message>(
@@ -465,9 +465,20 @@ impl Shared {
         let now = self.now();
         // The dispatcher lock is not held while node code runs: a handler
         // may finish its request at once.
+        let switching = cmd.step == self.step && Mode::from_msg(cmd.mode) == Some(Mode::Continuous);
         let (previous, handled) = {
             let mut d = self.dispatcher.lock().unwrap();
             let previous = d.continuous_request().map(str::to_string);
+            if switching {
+                // ONCEs still waiting for inputs end before CONTINUOUS starts.
+                let cancelled = self.kept.lock().unwrap().cancel_waiting();
+                for id in cancelled {
+                    let failed = Outcome::Failed(SWITCHED_TO_CONTINUOUS.to_string());
+                    if let Some(status) = d.finish(&id, failed, now) {
+                        self.publish(status);
+                    }
+                }
+            }
             (previous, d.on_command(cmd, now))
         };
         let hooks = self.continuous.lock().unwrap().clone();
@@ -481,11 +492,11 @@ impl Shared {
         }
         match handled.action {
             Action::RunOnce { request_id, params } => {
-                let pairing = self.inputs.lock().unwrap().on_once(&request_id, timeout_ms, now);
+                let pairing = self.kept.lock().unwrap().on_once(request_id, params, timeout_ms, now);
                 match pairing {
-                    Pairing::Ready(ready) => self.run_once(ready, params),
-                    Pairing::Waiting => self.pending.lock().unwrap().push((request_id, params)),
-                    Pairing::Missing(missing) => self.fail_missing(missing),
+                    OnceStart::Run(ready, params) => self.run_once(ready, params),
+                    OnceStart::Fail(missing) => self.fail_missing(missing),
+                    OnceStart::Wait => {}
                 }
             }
             Action::StartContinuous { request_id, params } => {
@@ -513,23 +524,13 @@ impl Shared {
         }
     }
 
-    /// `StepCommand.params` of waiting request `request_id` (first one).
-    fn take_pending(&self, request_id: &str) -> Vec<(String, String)> {
-        let mut pending = self.pending.lock().unwrap();
-        match pending.iter().position(|(r, _)| r == request_id) {
-            Some(i) => pending.remove(i).1,
-            None => Vec::new(),
-        }
-    }
-
     /// A kept input arrived: run the ONCE requests it completes.
     fn on_input(self: &Arc<Self>, port: &str, request_id: &str, msg: AnyInput) {
         let now = self.now();
-        let ready = self.inputs.lock().unwrap().on_data(port, request_id, msg, now);
+        let ready = self.kept.lock().unwrap().on_data(port, request_id, msg, now);
         match ready {
             Ok(ready) => {
-                for r in ready {
-                    let params = self.take_pending(&r.request_id);
+                for (r, params) in ready {
                     self.run_once(r, params);
                 }
             }
@@ -540,15 +541,8 @@ impl Shared {
     /// FAILED for ONCE requests whose inputs did not arrive in time.
     fn expire_inputs(&self) {
         let now = self.now();
-        let missing = {
-            let mut inputs = self.inputs.lock().unwrap();
-            if inputs.next_deadline().is_none_or(|d| d > now) {
-                return;
-            }
-            inputs.expire(now)
-        };
+        let missing = self.kept.lock().unwrap().expire(now);
         for m in missing {
-            self.take_pending(&m.request_id);
             self.fail_missing(m);
         }
     }
@@ -581,18 +575,7 @@ impl Shared {
     /// current topic (the last announcement applies to it too).
     fn add_port(&self, dir: Direction, port: &str, topic: &str, rebuild: Rebuild) -> Result<(), StepError> {
         let mut ports = self.ports.lock().unwrap();
-        // Port names are unique across both sides (G8).
-        let taken = [
-            (&ports.base.inputs, "an input"),
-            (&ports.base.outputs, "an output"),
-        ]
-        .into_iter()
-        .find(|(side, _)| side.contains_key(port));
-        if let Some((_, what)) = taken {
-            return Err(StepError(format!(
-                "port '{port}' is already registered as {what}: port names must be unique across inputs and outputs (G8)"
-            )));
-        }
+        ports.check_free(port)?;
         let side = match dir {
             Direction::Input => &mut ports.base.inputs,
             Direction::Output => &mut ports.base.outputs,
@@ -613,12 +596,101 @@ impl Shared {
 }
 
 impl Ports {
+    /// Port names are unique across both sides (G8).
+    fn check_free(&self, port: &str) -> Result<(), StepError> {
+        let taken = [(&self.base.inputs, "an input"), (&self.base.outputs, "an output")]
+            .into_iter()
+            .find(|(side, _)| side.contains_key(port));
+        match taken {
+            Some((_, what)) => Err(StepError(format!(
+                "port '{port}' is already registered as {what}: port names must be unique across inputs and outputs (G8)"
+            ))),
+            None => Ok(()),
+        }
+    }
+
     fn rebuild_port(&mut self, node: &Node, dir: Direction, port: &str, topic: &str) -> Result<(), String> {
         let rebuild = self
             .rebuild
             .get_mut(&(dir, port.to_string()))
             .ok_or_else(|| format!("{dir:?} port '{port}' is not registered"))?;
         rebuild(node, topic).map_err(|e| format!("{dir:?} port '{port}' on '{topic}': {e}"))
+    }
+}
+
+type Params = Vec<(String, String)>;
+
+/// The input buffer and the `StepCommand.params` of the ONCE requests
+/// waiting in it, kept under one lock so they never disagree.
+struct Kept {
+    buffer: InputBuffer<AnyInput>,
+    /// Params of each waiting request, in arrival order.
+    params: Vec<(String, Params)>,
+}
+
+/// What to do with a ONCE command once the buffer has seen it.
+enum OnceStart {
+    Run(Ready<AnyInput>, Params),
+    Fail(Missing),
+    Wait,
+}
+
+impl Kept {
+    /// A ONCE command; when it waits, its params are kept until it runs,
+    /// expires or is cancelled.
+    fn on_once(&mut self, request_id: String, params: Params, timeout_ms: u32, now: Duration) -> OnceStart {
+        match self.buffer.on_once(&request_id, timeout_ms, now) {
+            Pairing::Ready(ready) => OnceStart::Run(ready, params),
+            Pairing::Missing(m) => OnceStart::Fail(m),
+            Pairing::Waiting => {
+                self.params.push((request_id, params));
+                OnceStart::Wait
+            }
+        }
+    }
+
+    fn on_data(
+        &mut self,
+        port: &str,
+        request_id: &str,
+        msg: AnyInput,
+        now: Duration,
+    ) -> Result<Vec<(Ready<AnyInput>, Params)>, crate::inputs::InputError> {
+        let ready = self.buffer.on_data(port, request_id, msg, now)?;
+        Ok(ready
+            .into_iter()
+            .map(|r| {
+                let params = self.take_params(&r.request_id);
+                (r, params)
+            })
+            .collect())
+    }
+
+    fn expire(&mut self, now: Duration) -> Vec<Missing> {
+        if self.buffer.next_deadline().is_none_or(|d| d > now) {
+            return Vec::new();
+        }
+        let missing = self.buffer.expire(now);
+        for m in &missing {
+            self.take_params(&m.request_id);
+        }
+        missing
+    }
+
+    fn cancel_waiting(&mut self) -> Vec<String> {
+        let cancelled = self.buffer.cancel_waiting();
+        for id in &cancelled {
+            self.take_params(id);
+        }
+        cancelled
+    }
+
+    /// Params of waiting request `request_id` (the first one by that id).
+    fn take_params(&mut self, request_id: &str) -> Params {
+        match self.params.iter().position(|(r, _)| r == request_id) {
+            Some(i) => self.params.remove(i).1,
+            None => Vec::new(),
+        }
     }
 }
 

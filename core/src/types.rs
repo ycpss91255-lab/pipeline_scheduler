@@ -75,7 +75,11 @@ pub enum Action {
     Accepted { request_id: String },
     /// The request was refused; it never got an id.
     Rejected { reason: String },
-    Command { request_id: String, step: String, mode: Mode, params: Vec<(String, String)> },
+    /// Run `step` for the request. `timeout_ms` = how long the step may
+    /// take: min(the step's own `timeout_ms` if set, the request's time left
+    /// when commanded); always > 0 (at the deadline the request times out
+    /// instead). A module waits for its paired inputs at most this long.
+    Command { request_id: String, step: String, mode: Mode, params: Vec<(String, String)>, timeout_ms: u64 },
     Log(LogRecord),
     Finished { request_id: String, outcome: Outcome },
 }

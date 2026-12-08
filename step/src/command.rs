@@ -14,6 +14,10 @@ use std::time::Duration;
 
 use crate::status::{Status, StepRun};
 
+/// FAILED detail of a ONCE still waiting for its inputs when CONTINUOUS
+/// arrives (the ROS layer cancels the wait, then finishes it with this).
+pub const SWITCHED_TO_CONTINUOUS: &str = "step switched to continuous";
+
 /// Run mode of a `StepCommand`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
