@@ -1,7 +1,3 @@
-//! Startup: read every config.toml and the module.toml of its `[modules]
-//! paths` directories, then check all of them and build the core scheduler.
-//! Every problem is collected, so the node can list them all and refuse to start.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -9,15 +5,12 @@ use pipeline_scheduler_app::{build_scheduler, collect_modules, module_dirs, Star
 use pipeline_scheduler_contract::{ModuleSpec, PipelineConfig};
 use pipeline_scheduler_core::Scheduler;
 
-/// What a successful startup gives.
 pub struct Loaded {
     pub configs: Vec<PipelineConfig>,
     pub scheduler: Scheduler,
     pub warnings: Vec<StartupWarning>,
 }
 
-/// Load `config_files` with topic names under `ns`. `Err` holds every
-/// error, one line each.
 pub fn load(config_files: &[PathBuf], ns: &str) -> Result<Loaded, Vec<String>> {
     let mut errors = Vec::new();
     let mut configs = Vec::new();
