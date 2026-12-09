@@ -1,0 +1,4 @@
+# request doc
+string id
+---
+bool ok # trailing

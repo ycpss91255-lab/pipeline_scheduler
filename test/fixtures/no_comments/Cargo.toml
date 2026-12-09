@@ -1,0 +1,13 @@
+# toml comment
+[package]
+name = "x#y"
+description = 'lit # str'
+version = "0.1.0" # trailing
+notes = """
+# multi-line basic
+"""
+lit = '''
+# multi-line literal
+'''
+[dependencies]
+serde = { version = "1", features = ["derive"] } # why

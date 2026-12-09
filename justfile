@@ -11,7 +11,11 @@ default:
     @just --list
 
 # All tests
-test: test-rust test-msgs test-doc test-ci test-ros
+test: test-comments test-rust test-msgs test-doc test-ci test-ros
+
+test-comments:
+    docker run --rm -u "$(id -u):$(id -g)" -v "{{ws}}:/work" -w /work \
+      {{rust_image}} bash test/no_comments.sh
 
 # cargo test for the pure-Rust crates (core, contract) inside Docker
 test-rust *args:
