@@ -1,4 +1,3 @@
-# a -> b; both steps answered by the fake module.
 [pipeline]
 name = "chain"
 mode = "on_request"

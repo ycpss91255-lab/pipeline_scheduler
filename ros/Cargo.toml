@@ -2,15 +2,11 @@
 name = "pipeline_scheduler"
 version = "0.1.0"
 edition = "2021"
-# rclrs 0.8's MSRV (same toolchain as the ros_node-rs rust-base image).
 rust-version = "1.85"
 license = "Apache-2.0"
 publish = false
 description = "Scheduler node (#1): runs pipelines from config.toml, directs modules with StepCommand, writes the action log (ROS layer, rclrs)"
 
-# Own Cargo workspace: building it needs a sourced ROS install (rclrs,
-# ros-env), so it is kept out of the pure-Rust workspace at the repo root
-# and built by `just test-ros` in the rust-base image.
 [workspace]
 
 [dependencies]
@@ -19,15 +15,11 @@ pipeline_scheduler_contract = { path = "../contract" }
 pipeline_scheduler_core = { path = "../core" }
 rclrs = "0.8"
 ros-env = "0.3"
-# Signal handling for a normal exit (shutdown module).
 libc = "0.2"
 
-# The scheduler node (`ros2 run pipeline_scheduler pipeline_scheduler`).
 [[bin]]
 name = "pipeline_scheduler"
 path = "src/main.rs"
 
-# cargo ament-build copies these directories to share/pipeline_scheduler/.
-# share/config holds a symlink to config/pipeline_scheduler.param.yaml.
 [package.metadata.ros]
 install_to_share = ["share/config", "../schema"]

@@ -1,13 +1,3 @@
-//! StepStatus both ways, as neutral structs (no ROS types).
-//!
-//! - Out: `step_status(&LogRecord, Stamp) -> StepStatusMsg` publishes the
-//!   action log (D44). State codes follow StepStatus.msg: STARTED=1, DONE=2,
-//!   FAILED=3, TIMEOUT=4, SKIPPED=5. `duration_ms` is `uint32` in the
-//!   message, so a longer duration is written as `u32::MAX`.
-//! - In: `state_from_code(u8) -> Result<StepState, InvalidStateCode>`;
-//!   0 (unset) and anything above 5 are errors (the node logs a warning and
-//!   ignores the message).
-
 use pipeline_scheduler_app::{state_code, state_from_code, step_status, InvalidStateCode, Stamp, StepStatusMsg};
 use pipeline_scheduler_core::{LogRecord, StepState};
 

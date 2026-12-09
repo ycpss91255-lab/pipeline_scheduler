@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Build pipeline_scheduler_msgs on ROS 2 Humble and check every interface
-# field by field (issue #2, 第一刀 1; 接點 1; D47).
-# Runs INSIDE the ros:humble container (see `just test-msgs`), cwd = repo root.
-# build/ install/ log/ are written to the repo root (gitignored).
 set -uo pipefail
 
 PKG=pipeline_scheduler_msgs
@@ -10,7 +6,6 @@ fails=0
 fail() { echo "FAIL: $*"; fails=$((fails + 1)); }
 pass() { echo "ok:   $*"; }
 
-# ROS setup scripts are not nounset-safe.
 set +u
 # shellcheck disable=SC1091
 source /opt/ros/humble/setup.bash
@@ -35,9 +30,6 @@ set +u
 source install/setup.bash
 set -u
 
-# Top-level lines of an interface definition: comments stripped, nested
-# (indented) expansion dropped, whitespace normalised.
-# $1 = interface (e.g. msg/StepStatus), $2 = section for srv: req|res|all
 iface_lines() {
   local out
   if ! out=$(ros2 interface show "$PKG/$1" 2>&1); then
@@ -53,7 +45,6 @@ iface_lines() {
       sub(/ ?= ?/, "="); if ($0 != "") print }'
 }
 
-# expect_field <iface> <section> <name> <type...>  (any of the given types)
 expect_field() {
   local iface=$1 sec=$2 name=$3; shift 3
   local lines t
@@ -69,8 +60,6 @@ expect_field() {
   fail "$iface ($sec): field '$name' of type $* not found; got: $(tr '\n' ';' <<<"$lines")"
 }
 
-# expect_consts <iface> <type> <NAME...>: constants exist with that type and
-# have pairwise distinct values (values themselves are not checked).
 expect_consts() {
   local iface=$1 type=$2; shift 2
   local lines n v values=()
@@ -95,7 +84,6 @@ expect_consts() {
   fi
 }
 
-# expect_no_field <iface> <name>: no top-level field/constant with that name.
 expect_no_field() {
   local lines
   lines=$(iface_lines "$1" all)
@@ -109,7 +97,6 @@ expect_no_field() {
   fi
 }
 
-# expect_not_provisional <file under $PKG>: the source no longer says 暫定 / 待 S3.
 expect_not_provisional() {
   if grep -qE '暫定|S3' "$PKG/$1"; then
     fail "$PKG/$1 still marked provisional (暫定/S3)"
@@ -118,7 +105,6 @@ expect_not_provisional() {
   fi
 }
 
-# --- msg/StepStatus -------------------------------------------------------
 expect_field msg/StepStatus all request_id string
 expect_field msg/StepStatus all step string
 expect_field msg/StepStatus all state uint8
@@ -127,7 +113,6 @@ expect_field msg/StepStatus all detail string
 expect_field msg/StepStatus all duration_ms uint32
 expect_field msg/StepStatus all stamp builtin_interfaces/Time builtin_interfaces/msg/Time
 
-# --- msg/WiringEntry / msg/Wiring ------------------------------------------
 expect_field msg/WiringEntry all step string
 expect_no_field msg/WiringEntry module
 expect_field msg/WiringEntry all port string
@@ -135,19 +120,15 @@ expect_field msg/WiringEntry all topic string
 expect_field msg/Wiring all entries \
   "WiringEntry[]" "$PKG/WiringEntry[]" "$PKG/msg/WiringEntry[]"
 
-# --- msg/StepCommand --------------------------------------------------------
 expect_field msg/StepCommand all request_id string
 expect_field msg/StepCommand all step string
 expect_field msg/StepCommand all mode uint8
 expect_consts msg/StepCommand uint8 ONCE CONTINUOUS STOP
 expect_field msg/StepCommand all params \
   "diagnostic_msgs/KeyValue[]" "diagnostic_msgs/msg/KeyValue[]"
-# Time this step may take (min of step timeout and request remaining time);
-# a ONCE waits for its paired inputs at most this long.
 expect_field msg/StepCommand all timeout_ms uint32
 expect_not_provisional msg/StepCommand.msg
 
-# --- srv/Run ----------------------------------------------------------------
 expect_field srv/Run req pipeline string
 expect_field srv/Run req outputs "string[]"
 expect_field srv/Run req deadline_ms uint32

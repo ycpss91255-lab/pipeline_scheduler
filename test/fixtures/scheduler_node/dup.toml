@@ -1,5 +1,3 @@
-# Valid on its own, but its module directory declares the same [module].name
-# as modules/fake_src (used by chain.toml): a startup error with chain.toml.
 [pipeline]
 name = "dup"
 mode = "on_request"

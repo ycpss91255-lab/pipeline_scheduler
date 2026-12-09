@@ -1,4 +1,3 @@
-//! #1 first slice: two steps chained a -> b.
 mod common;
 
 use common::*;

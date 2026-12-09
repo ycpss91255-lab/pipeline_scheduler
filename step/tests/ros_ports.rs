@@ -1,15 +1,3 @@
-//! StepNode port registration (ROS layer; needs a sourced ROS install, run
-//! by `just test-ros`). G8: port names of one module are unique across
-//! inputs and outputs, so a Wiring entry (no direction) names exactly one
-//! port. Registering an input and an output with the same name is an
-//! error that names the port, whichever comes first; so is registering
-//! the same port name twice on one side.
-//!
-//! Input pairing (coordinator decision on #2): `paired_input` takes the
-//! node's function that reads a message's request_id; `latest_input` is an
-//! external input (no request_id, newest message). `scheduler.input_buffer`
-//! (request_ids kept per paired port) is mandatory and must be > 0.
-
 use pipeline_scheduler_step::ros::StepNode;
 use rclrs::{Context, CreateBasicExecutor, Executor, InitOptions, Node, QOS_PROFILE_DEFAULT};
 use ros_env::std_msgs::msg::String as StringMsg;
@@ -21,7 +9,6 @@ const PARAMS: [&str; 4] = [
     "scheduler.input_buffer:=8",
 ];
 
-/// A node with the given `-p` parameters (no communication needed).
 fn node_with(name: &str, params: &[&str]) -> (Executor, Node) {
     let mut args = vec!["ros_ports".to_string(), "--ros-args".to_string()];
     for p in params {
@@ -34,7 +21,6 @@ fn node_with(name: &str, params: &[&str]) -> (Executor, Node) {
     (executor, node)
 }
 
-/// A node with all scheduler parameters set.
 fn node(name: &str) -> (Executor, Node) {
     node_with(name, &PARAMS)
 }
@@ -104,9 +90,6 @@ fn the_same_output_registered_twice_is_an_error() {
     assert!(err.to_string().contains("geometry"), "error names the port: {err}");
 }
 
-// --- input pairing --------------------------------------------------------------
-
-/// The request_id of the fixture's string data, "<request_id>|<payload>".
 fn rid(m: &StringMsg) -> String {
     m.data.split_once('|').map(|(r, _)| r.to_string()).unwrap_or_default()
 }

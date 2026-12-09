@@ -1,11 +1,7 @@
-//! module.toml: a module's name, its typed input/output ports and the
-//! request parameters it reads.
-
 use serde::Deserialize;
 
 use crate::{msg_type, non_empty, ParseError};
 
-/// One typed port of a module.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Port {
@@ -14,13 +10,11 @@ pub struct Port {
     pub ty: String,
 }
 
-/// Parsed module.toml.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModuleSpec {
     pub name: String,
     pub inputs: Vec<Port>,
     pub outputs: Vec<Port>,
-    /// `Run.params` keys this module reads (`[request_params] keys`).
     pub request_params: Vec<String>,
 }
 

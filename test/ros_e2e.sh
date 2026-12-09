@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# End-to-end acceptance (issue #2, 第二刀): the ros_node-rs example node with
-# the integration package (step_node) is directed by a fake scheduler and
-# reports its status; the example node without the package (plain_node) is
-# not affected. Called by test/ros_rust.sh with ROS and
-# pipeline_scheduler_msgs sourced; cwd = repo root; writes under $WS.
-# Every process runs under `timeout --kill-after`, so nothing hangs.
 set -uo pipefail
 
 WS=${WS:?WS not set}
@@ -25,9 +19,7 @@ if ! cargo build --manifest-path "$FIX/Cargo.toml" --target-dir "$WS/target" \
 fi
 pass "e2e fixture nodes build"
 
-# --- missing parameters: the node does not start and names the parameter ---
-# param file for /e2e/step_node without one scheduler.* key
-write_params() {  # $1 = key to leave out (step|node|enabled|buffer)
+write_params() {
   {
     echo "/e2e/step_node:"
     echo "  ros__parameters:"
@@ -58,7 +50,6 @@ for key in step node enabled buffer; do
   fi
 done
 
-# --- nodes + fake scheduler ---------------------------------------------------
 pids=()
 cleanup() {
   for p in "${pids[@]}"; do kill -INT "$p" 2>/dev/null; done
@@ -68,7 +59,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-start() {  # $1 = log name, rest = command
+start() {
   local log=$1; shift
   timeout --kill-after=5s 150s "$@" >"$OUT/$log.log" 2>&1 &
   pids+=($!)

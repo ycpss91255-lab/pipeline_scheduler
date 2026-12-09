@@ -1,18 +1,3 @@
-//! Scheduler node `pipeline_scheduler` (issue #1, doc/contract.md 1.5).
-//!
-//! Endpoints (private names, QoS fixed by the contract):
-//! - `~/run` (service Run): a request; the response carries the request id.
-//! - `~/step_command` (StepCommand, reliable, volatile, keep last 10).
-//! - `~/step_status` (StepStatus from modules, reliable, volatile, keep last 100).
-//! - `~/action_log` (StepStatus, the action log, reliable, volatile, keep last 100).
-//! - `~/wiring` (Wiring, reliable, transient local, keep last 1): the full
-//!   wiring table of every pipeline, published once at start.
-//!
-//! Parameters (mandatory; values in config/pipeline_scheduler.param.yaml or
-//! a later layer, never in code): `pipelines.configs` (config.toml paths),
-//! `action_log.path` (JSON Lines file, appended), `scheduler.tick_ms`
-//! (period of the timer that advances deadlines).
-
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
@@ -36,7 +21,6 @@ const NODE_NAME: &str = "pipeline_scheduler";
 const CONFIGS_PARAM: &str = "pipelines.configs";
 const LOG_PATH_PARAM: &str = "action_log.path";
 const TICK_PARAM: &str = "scheduler.tick_ms";
-/// Repeats of one publish / write error are logged at most this often.
 const ERROR_THROTTLE: Duration = Duration::from_secs(1);
 
 fn main() -> ExitCode {
@@ -49,7 +33,6 @@ fn main() -> ExitCode {
     }
 }
 
-/// Everything the callbacks share.
 struct State {
     scheduler: Scheduler,
     requests: RequestPipelines,
@@ -61,14 +44,10 @@ struct State {
 }
 
 impl State {
-    /// Milliseconds since the node started (monotonic).
     fn now_ms(&self) -> u64 {
         u64::try_from(self.start.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
 
-    /// Carry out the core's actions in order: commands, action-log records
-    /// (topic and file); then forget the finished requests. A failed publish
-    /// or file write is logged (throttled) and does not stop the node.
     fn apply(&mut self, actions: &[Action]) {
         for action in actions {
             match action {
@@ -97,8 +76,6 @@ impl State {
         }
     }
 
-    /// One action-log record: a JSON Lines line in the file, a StepStatus on
-    /// `~/action_log`, both with the same stamp.
     fn record(&mut self, record: &LogRecord) {
         let stamp = wall_stamp();
         let pipeline = self.requests.pipeline_of(&record.request_id).unwrap_or_default();
@@ -162,7 +139,6 @@ impl State {
     }
 }
 
-/// Wall-clock time (system clock) for log records.
 fn wall_stamp() -> Stamp {
     let d = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
     Stamp { sec: i32::try_from(d.as_secs()).unwrap_or(i32::MAX), nanosec: d.subsec_nanos() }
@@ -175,14 +151,10 @@ fn profile(depth: u32) -> QoSProfile {
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let context = Context::default_from_env()?;
     let mut executor = context.create_basic_executor();
-    // `-p` beats both param files (repo < deployment < -p).
     let node = executor
         .create_node(NODE_NAME.arguments(pipeline_scheduler::params::cli_param_args(std::env::args())))?;
-    // An old ready file goes now; a new one only once initialisation is done.
     let mut readiness = pipeline_scheduler::ready::Readiness::begin(&node)?;
 
-    // Every handle stays alive until spin returns: rclrs undeclares a
-    // parameter when its handle is dropped.
     let configs = node
         .declare_parameter::<Arc<[Arc<str>]>>(CONFIGS_PARAM)
         .mandatory()
@@ -260,7 +232,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let s = Arc::clone(&state);
     let _timer = node.create_timer_repeating(Duration::from_millis(tick_ms), move || s.lock().unwrap().on_tick())?;
 
-    // SIGINT / SIGTERM halt the spin, so the ready file is deleted below.
     pipeline_scheduler::shutdown::halt_on_signals(executor.commands().clone())?;
     readiness.ready()?;
 

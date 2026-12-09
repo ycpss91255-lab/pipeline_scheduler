@@ -1,4 +1,3 @@
-//! Two requests in flight at once are kept apart by request_id.
 mod common;
 
 use common::*;
@@ -11,9 +10,9 @@ fn interleaved_requests_do_not_interfere() {
         .script_for("r1", "b", Some(10))
         .script_for("r2", "a", Some(10))
         .script_for("r2", "b", Some(10));
-    h.send(run(&[], 0)); // r1: a 0..100, b 100..110
+    h.send(run(&[], 0));
     h.advance_to(5);
-    h.send(run(&[], 0)); // r2: a 5..15, b 15..25
+    h.send(run(&[], 0));
 
     h.advance_to(50);
     assert_eq!(h.commands("r1"), vec!["a"], "r2 progress must not advance r1");
@@ -50,8 +49,8 @@ fn deadlines_are_per_request() {
         .script_for("r1", "b", None)
         .script_for("r2", "a", Some(10))
         .script_for("r2", "b", Some(10));
-    h.send(run(&[], 100)); // r1
-    h.send(run(&[], 0)); // r2
+    h.send(run(&[], 100));
+    h.send(run(&[], 0));
     h.advance_to(1000);
     assert_eq!(h.finished("r1"), vec![Outcome::TimedOut]);
     assert_eq!(h.finished("r2"), vec![Outcome::Completed]);
@@ -66,7 +65,6 @@ fn request_ids_are_created_by_the_scheduler_and_never_reused() {
         let id = accepted_id(&s.handle(run(&[], 0), t * 100));
         assert!(!id.is_empty());
         assert!(seen.insert(id.clone()), "id {id} handed out twice");
-        // finish it, so a reused id would not collide with one in flight
         s.handle(status(&id, "a", StepState::Done), t * 100 + 1);
         let out = s.handle(status(&id, "b", StepState::Done), t * 100 + 2);
         assert_eq!(finished_in(&out, &id), vec![Outcome::Completed]);
@@ -75,7 +73,6 @@ fn request_ids_are_created_by_the_scheduler_and_never_reused() {
 
 #[test]
 fn request_ids_are_predictable() {
-    // r1, r2, ... in acceptance order (tests rely on this to name requests)
     let mut s = scheduler(chain_pipeline());
     assert_eq!(accepted_id(&s.handle(run(&[], 0), 0)), "r1");
     assert_eq!(accepted_id(&s.handle(run(&[], 0), 0)), "r2");

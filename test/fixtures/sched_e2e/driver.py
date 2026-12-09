@@ -1,33 +1,4 @@
 #!/usr/bin/env python3
-"""Driver of the scheduler integration test (test/scheduler_e2e.sh).
-
-The real scheduler node runs as /e2e/pipeline_scheduler with config/chain.toml;
-fake_a (step a) and fake_b (step b) run as /e2e/fake_a and /e2e/fake_b.
-
-  driver.py <request_id_file> <detail_request_id_file>
-
-1. Publishes "hello" on the external input /e2e_ext/prompt (every 0.2 s).
-2. Waits until the Wiring announcement took effect: fake_a publishes on
-   /e2e/chain/a/out, fake_b subscribes it, fake_a subscribes /e2e_ext/prompt.
-3. Calls /e2e/pipeline_scheduler/run (pipeline chain, params level=3) and
-   writes the request id to <request_id_file>.
-4. Checks ~/action_log (a STARTED, a DONE, b STARTED, b DONE), the data on
-   the announced topics (`<request_id>|<payload>` between steps), nothing on
-   the layers 1-3 topics, and that the scheduler neither publishes nor
-   subscribes any data topic (D44).
-5. StepCommand.timeout_ms = min(step timeout_ms, request time left): a gets
-   the pipeline's 10000 (no step timeout, deadline_ms 0), b its own 5000.
-6. Command before data: a second Run with delay_out_ms=1500 makes fake_a
-   publish 1.5 s after its DONE, so b is commanded before its input
-   arrives; the integration package waits for it and b still ends DONE.
-7. DONE with a detail: a third Run with done_detail="skipped: x" makes
-   fake_a end with StepRequest::done_with; ~/action_log's a DONE carries
-   that detail (its id goes to <detail_request_id_file> for the JSON Lines
-   check).
-
-Prints `ok:` / `FAIL:` lines; exit 1 if any check failed.
-"""
-
 import sys
 import time
 
@@ -96,7 +67,6 @@ def main(rid_file, detail_rid_file):
     commands = []
     node.create_subscription(StepCommand, f"{SCHED}/step_command", commands.append, qos(10))
 
-    # 2. Wiring in effect
     def wired():
         return (
             "fake_a" in node_names(node.get_publishers_info_by_topic(A_OUT))
@@ -113,14 +83,12 @@ def main(rid_file, detail_rid_file):
             print(f"  {t}: pub={node_names(node.get_publishers_info_by_topic(t))} "
                   f"sub={node_names(node.get_subscriptions_info_by_topic(t))}")
         return 1
-    spin_until(node, lambda: False, 2)  # discovery settles; fake_a gets "hello"
+    spin_until(node, lambda: False, 2)
 
-    # 3. Run
     client = node.create_client(Run, f"{SCHED}/run")
     if not client.wait_for_service(timeout_sec=10):
         fail(f"{SCHED}/run not available")
         return 1
-    # wait_for_service only sees the request side; let the response side match too.
     spin_until(node, lambda: False, 0.5)
 
     def run(params):
@@ -140,13 +108,12 @@ def main(rid_file, detail_rid_file):
         f.write(rid + "\n")
     ok(f"Run accepted, request_id {rid}")
 
-    # 4. checks
     def mine(r=None):
         r = r or rid
         return [(m.step, m.state) for m in log if m.request_id == r]
 
     spin_until(node, lambda: len(mine()) >= 4, 15)
-    spin_until(node, lambda: False, 1)  # nothing extra arrives
+    spin_until(node, lambda: False, 1)
     want = [("a", STARTED), ("a", DONE), ("b", STARTED), ("b", DONE)]
     if mine() == want:
         ok("~/action_log: a STARTED, a DONE, b STARTED, b DONE")
@@ -162,7 +129,6 @@ def main(rid_file, detail_rid_file):
     else:
         fail(f"{B_OUT}: want {rid}|{WANT_B!r}, got {seen[B_OUT]}")
 
-    # 5. StepCommand.timeout_ms
     got = {c.step: c.timeout_ms for c in commands if c.request_id == rid}
     if got == {"a": 10000, "b": 5000}:
         ok("StepCommand.timeout_ms: a 10000 (request time), b 5000 (its own timeout_ms)")
@@ -174,7 +140,6 @@ def main(rid_file, detail_rid_file):
     else:
         ok("nothing on the layers 1-3 topics")
 
-    # D44: the scheduler does not touch data
     touched = [
         t for t in [EXT, A_OUT, B_OUT]
         if "pipeline_scheduler" in node_names(node.get_publishers_info_by_topic(t))
@@ -185,7 +150,6 @@ def main(rid_file, detail_rid_file):
     else:
         ok("scheduler is on no data topic (D44)")
 
-    # 6. command before data: a's output reaches b 1.5 s after b's command
     rid2 = run([("level", "3"), ("delay_out_ms", "1500")])
     if rid2 is not None:
         spin_until(node, lambda: len(mine(rid2)) >= 4, 15)
@@ -201,7 +165,6 @@ def main(rid_file, detail_rid_file):
                  f"{rid2}|{WANT_B} on {B_OUT}; got {[(m.step, m.state, m.detail, m.duration_ms) for m in recs]} "
                  f"b.out={seen[B_OUT]}")
 
-    # 7. DONE with a detail (some items skipped)
     rid3 = run([("level", "3"), ("done_detail", "skipped: x")])
     if rid3 is not None:
         with open(detail_rid_file, "w", encoding="utf-8") as f:

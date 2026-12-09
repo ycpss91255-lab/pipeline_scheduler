@@ -1,12 +1,3 @@
-//! Parameter names and scheduler endpoint names (issue #2, 第二刀;
-//! doc/contract.md 1.5 and 4). Values come from the parameter file; the
-//! code holds no defaults (D50).
-//!
-//! The scheduler's endpoints are private names of the scheduler node
-//! (`~/step_command`, `~/step_status`, `~/wiring`), so a module node needs
-//! the scheduler's full node name to reach them: proposed parameter
-//! `scheduler.node` (e.g. `/vision/pipeline_scheduler`).
-
 use pipeline_scheduler_step::params::{
     scheduler_topics, SchedulerTopics, PARAM_INPUT_BUFFER, PARAM_SCHEDULER_NODE, PARAM_STEP,
     PARAM_WIRING_ENABLED,
@@ -17,7 +8,6 @@ fn parameter_names() {
     assert_eq!(PARAM_STEP, "scheduler.step");
     assert_eq!(PARAM_WIRING_ENABLED, "scheduler.wiring.enabled");
     assert_eq!(PARAM_SCHEDULER_NODE, "scheduler.node");
-    // How many request_ids each paired input port keeps (> 0; no default).
     assert_eq!(PARAM_INPUT_BUFFER, "scheduler.input_buffer");
 }
 

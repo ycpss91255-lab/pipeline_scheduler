@@ -1,13 +1,4 @@
 #!/usr/bin/env bash
-# Integration test (issue #1 acceptance): the real scheduler node (ros/)
-# directs two fake module nodes made with the integration package
-# (test/fixtures/sched_e2e: fake_a = step a, fake_b = step b) through one
-# request a -> b. Separate processes in one container (starting containers
-# belongs to multi_run, D7).
-#
-# Called by test/ros_rust.sh with ROS and pipeline_scheduler_msgs sourced;
-# cwd = repo root; writes under .ros_ws/. Every process runs under
-# `timeout --kill-after`.
 set -uo pipefail
 
 WS=$PWD/.ros_ws
@@ -30,8 +21,6 @@ finish() {
 }
 
 pids=()
-# pids are the `timeout` wrappers: SIGINT is forwarded to the node, but a
-# SIGKILL would only kill the wrapper, so its child is killed first.
 cleanup() {
   for p in "${pids[@]}"; do kill -INT "$p" 2>/dev/null; done
   sleep 1
@@ -40,7 +29,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-start() {  # $1 = log name, rest = command
+start() {
   local log=$1; shift
   timeout --kill-after=5s 150s "$@" >"$OUT/$log.log" 2>&1 &
   pids+=($!)
@@ -55,7 +44,6 @@ show_logs() {
 rm -rf "$OUT"
 mkdir -p "$OUT" "$ROS_NODE_READY_DIR"
 
-# ---- build ----
 if [[ ! -f ros/Cargo.toml ]]; then
   fail "ros/Cargo.toml missing (scheduler node)"
   finish
@@ -72,7 +60,6 @@ if ! cargo build --manifest-path "$FIX/Cargo.toml" --target-dir "$WS/target" >"$
 fi
 pass "scheduler node and fake module nodes build"
 
-# ---- scheduler ----
 cat >"$OUT/scheduler.yaml" <<EOF
 /**:
   ros__parameters:
@@ -93,7 +80,6 @@ else
   finish
 fi
 
-# ---- fake modules (started after the scheduler: Wiring is transient local) ----
 start fake_a "$BIN/fake_a" --ros-args -r __ns:=/e2e --params-file "$FIX/config/fakes.param.yaml"
 start fake_b "$BIN/fake_b" --ros-args -r __ns:=/e2e --params-file "$FIX/config/fakes.param.yaml"
 
@@ -109,7 +95,6 @@ if [[ -z $rid ]]; then
   finish
 fi
 
-# ---- JSON Lines action log ----
 if python3 - "$OUT/action_log.jsonl" "$rid" <<'EOF'
 import json, sys
 path, rid = sys.argv[1:]
@@ -124,7 +109,6 @@ else
   fail "JSON Lines file records for $rid differ"; sed 's/^/  | /' "$OUT/action_log.jsonl" 2>/dev/null | tail -8
 fi
 
-# DONE with a detail: the a DONE record keeps it (done_with), b DONE has none.
 rid3=$(cat "$OUT/request_id_detail" 2>/dev/null)
 if [[ -z $rid3 ]]; then
   fail "no request id for the done_detail run"
@@ -143,7 +127,6 @@ else
   fail "JSON Lines file: a DONE for $rid3 lacks detail 'skipped: x'"; sed 's/^/  | /' "$OUT/action_log.jsonl" 2>/dev/null | tail -8
 fi
 
-# ---- what the fake modules saw ----
 if grep -qxF "fake_a: $rid params=level=3 in=hello out=a(hello;level=3)" "$OUT/fake_a.log"; then
   pass "a got the command with Run.params level=3 and the external input"
 else

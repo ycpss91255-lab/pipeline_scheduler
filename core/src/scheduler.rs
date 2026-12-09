@@ -1,47 +1,32 @@
-//! The request state machine.
-
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::pipeline::{Pipeline, PipelineError, StepDef};
 use crate::types::{Action, Event, Mode, Outcome, RunRequest, StepState, StepStatus};
 
-/// Where one step of one request is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
-    /// Needed but waiting for predecessors.
     Waiting,
-    /// Commanded at `commanded_at` (the step's own `timeout_ms` counts from
-    /// here); `since` starts there too and moves to the first STARTED, for
-    /// the logged duration.
     Running { commanded_at: u64, since: u64, started: bool },
     Done,
     Skipped,
 }
 
 impl Phase {
-    /// Settled phases unblock successors and need nothing more.
     fn is_settled(self) -> bool {
         matches!(self, Phase::Done | Phase::Skipped)
     }
 }
 
-/// One request in flight.
 #[derive(Debug)]
 struct Request {
-    /// Acceptance order, used to time requests out in a stable order.
     seq: u64,
-    /// Index into `Scheduler::pipelines`.
     pipeline: usize,
-    /// Absolute time at which the request times out.
     deadline_at: u64,
     params: Vec<(String, String)>,
-    /// step name -> phase, for every step of the pipeline.
     phases: HashMap<String, Phase>,
 }
 
 impl Request {
-    /// All predecessors settled. (The pipeline is validated, so every
-    /// dependency has a phase; a missing one would count as settled.)
     fn deps_settled(&self, step: &StepDef) -> bool {
         step.deps
             .iter()
@@ -52,7 +37,6 @@ impl Request {
         self.phases.values().all(|p| p.is_settled())
     }
 
-    /// Absolute time at which a running step runs out of its own timeout_ms.
     fn step_deadline(&self, step: &StepDef) -> Option<u64> {
         match (self.phases.get(&step.name), step.opts.timeout_ms) {
             (Some(Phase::Running { commanded_at, .. }), Some(t)) => Some(commanded_at.saturating_add(t)),
@@ -60,7 +44,6 @@ impl Request {
         }
     }
 
-    /// Earliest of the request deadline and every running step's deadline.
     fn next_deadline(&self, pipeline: &Pipeline) -> u64 {
         pipeline
             .steps
@@ -70,24 +53,18 @@ impl Request {
     }
 }
 
-/// The scheduler state: the pipelines plus every request in flight.
-/// Finished requests are dropped, so late statuses for them are ignored.
 #[derive(Debug)]
 pub struct Scheduler {
     pipelines: Vec<Pipeline>,
     requests: HashMap<String, Request>,
-    /// Number of requests accepted so far; ids are `r<n>`.
     accepted: u64,
 }
 
 impl Scheduler {
-    /// Build a scheduler over several pipelines; invalid definitions are
-    /// refused with every error found.
     pub fn new(pipelines: Vec<Pipeline>) -> Result<Self, Vec<PipelineError>> {
         let mut errors = Vec::new();
         let mut seen = BTreeSet::new();
         let mut reported = BTreeSet::new();
-        // step name -> pipelines using it (first definition of each pipeline name only)
         let mut users: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
         for p in &pipelines {
             if !seen.insert(p.name.as_str()) {
@@ -120,10 +97,6 @@ impl Scheduler {
         })
     }
 
-    /// Earliest absolute deadline (same clock as `now_ms`) among requests in
-    /// flight, counting each running step's own `timeout_ms`, so the outer
-    /// layer knows when to send the next [`Event::Tick`]; None if nothing is
-    /// in flight. Re-read after every `handle`.
     pub fn next_deadline(&self) -> Option<u64> {
         self.requests
             .values()
@@ -131,11 +104,6 @@ impl Scheduler {
             .min()
     }
 
-    /// Handle one event at time `now_ms`; returns the actions to perform, in order.
-    ///
-    /// Deadlines are checked first (D30): every request whose deadline (or a
-    /// running step's deadline) is `<= now_ms` times out before the event is
-    /// applied, so a status arriving at or after it is ignored.
     pub fn handle(&mut self, event: Event, now_ms: u64) -> Vec<Action> {
         let mut out = Vec::new();
         self.expire(now_ms, &mut out);
@@ -181,7 +149,6 @@ impl Scheduler {
         self.advance(&id, now, out);
     }
 
-    /// Needed steps start Waiting; the rest are SKIPPED and logged as such.
     fn initial_phases(
         pipeline: &Pipeline,
         id: &str,
@@ -201,8 +168,6 @@ impl Scheduler {
         phases
     }
 
-    /// Statuses only matter for a running step of a request in flight;
-    /// anything else (unknown request/step, duplicates, late replies) is ignored.
     fn on_status(&mut self, st: StepStatus, now: u64, out: &mut Vec<Action>) {
         let Some(phase) = self
             .requests
@@ -222,27 +187,19 @@ impl Scheduler {
             }
             StepState::Done => {
                 *phase = Phase::Done;
-                // The detail lists what the module skipped (empty when nothing).
                 out.push(Action::log_detail(&st.request_id, &st.step, StepState::Done, elapsed, st.detail));
                 self.advance(&st.request_id, now, out);
             }
-            // Decision (a): a module-reported FAILED or TIMEOUT (D30) ends the
-            // request at once; every step not yet commanded is SKIPPED.
             StepState::Failed | StepState::Timeout => {
                 let what = if st.state == StepState::Failed { "failed" } else { "timed out" };
                 out.push(Action::log_detail(&st.request_id, &st.step, st.state, elapsed, st.detail));
                 self.skip_waiting(&st.request_id, &st.step, what, out);
                 self.finish(st.request_id, Outcome::Failed, out);
             }
-            // Duplicate STARTED; SKIPPED is the scheduler's to decide, not a module's.
             StepState::Started | StepState::Skipped => {}
         }
     }
 
-    /// After `step` failed (or timed out, per `what`): log every step not yet
-    /// commanded as SKIPPED, in declaration order. Steps downstream of `step`
-    /// get `upstream <step> <what>`, the others `request failed`. Running
-    /// steps get no record.
     fn skip_waiting(&self, id: &str, step: &str, what: &str, out: &mut Vec<Action>) {
         let req = &self.requests[id];
         let pipeline = &self.pipelines[req.pipeline];
@@ -260,8 +217,6 @@ impl Scheduler {
         }
     }
 
-    /// Command every waiting step whose predecessors are all settled;
-    /// finish the request once every step is settled.
     fn advance(&mut self, id: &str, now: u64, out: &mut Vec<Action>) {
         let Some(req) = self.requests.get_mut(id) else {
             return;
@@ -288,14 +243,11 @@ impl Scheduler {
         }
     }
 
-    /// Drop the request (later statuses for it are ignored) and announce how it ended.
     fn finish(&mut self, request_id: String, outcome: Outcome, out: &mut Vec<Action>) {
         self.requests.remove(&request_id);
         out.push(Action::Finished { request_id, outcome });
     }
 
-    /// Time out every request whose deadline, or a running step's deadline,
-    /// has passed (in acceptance order).
     fn expire(&mut self, now: u64, out: &mut Vec<Action>) {
         let mut expired: Vec<(u64, String)> = self
             .requests
@@ -309,10 +261,6 @@ impl Scheduler {
         }
     }
 
-    /// Decision (b): log every running step TIMEOUT and every step never
-    /// commanded SKIPPED (declaration order), then finish `TimedOut`.
-    /// A step past its own timeout_ms counts from its command; other running
-    /// steps from their first STARTED.
     fn time_out(&mut self, id: String, now: u64, out: &mut Vec<Action>) {
         let req = &self.requests[&id];
         for s in &self.pipelines[req.pipeline].steps {

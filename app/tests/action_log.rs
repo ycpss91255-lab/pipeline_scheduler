@@ -1,12 +1,3 @@
-//! JSON Lines action log (D44): one core `LogRecord`, plus the pipeline name
-//! and a timestamp, per line.
-//!
-//! Fields: `request_id`, `pipeline`, `step`, `state` (`"STARTED"`, `"DONE"`,
-//! `"FAILED"`, `"TIMEOUT"`, `"SKIPPED"`, as in StepStatus), `duration_ms`,
-//! `detail`, `stamp` (`{"sec", "nanosec"}`, as builtin_interfaces/Time).
-//! `LogLine::to_json()` gives one line without a newline; `write_to` appends
-//! it with `\n`; `LogLine::parse` reads one line back.
-
 use pipeline_scheduler_app::{LogLine, Stamp};
 use pipeline_scheduler_core::{LogRecord, StepState};
 use serde_json::{json, Value};

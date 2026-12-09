@@ -1,14 +1,8 @@
-//! Decision (a): a FAILED step ends the request at once; every needed step
-//! downstream of it that was not commanded is logged SKIPPED with detail
-//! `upstream <step> failed`; every other step not yet commanded is SKIPPED
-//! with detail `request failed`. Steps already commanded and still running in
-//! another branch get no record, and their later reports are ignored.
 mod common;
 
 use common::*;
 use pipeline_scheduler_core::{Action, Outcome, Pipeline, StepState};
 
-/// a -> b -> c
 fn chain3() -> Pipeline {
     Pipeline::new(P, DEFAULT_TIMEOUT).step("a", &[]).step("b", &["a"]).step("c", &["b"])
 }
@@ -50,7 +44,6 @@ fn failure_in_middle_skips_only_what_is_left() {
 
 #[test]
 fn failure_in_a_branch_skips_its_downstream_steps() {
-    // src -> {seg_a, seg_b} -> cmp ; seg_a -> depth. seg_a fails while seg_b runs.
     let mut h = Harness::new(fork_pipeline())
         .script("src", Some(10))
         .script("seg_a", None)
@@ -71,7 +64,7 @@ fn failure_in_a_branch_skips_its_downstream_steps() {
     assert_eq!(out.last(), Some(&Action::Finished { request_id: "r1".into(), outcome: Outcome::Failed }));
     assert!(log.iter().all(|r| r.step != "seg_b"), "running sibling is not logged: {log:?}");
 
-    let late = h.advance_to(1000); // seg_b's DONE arrives at 60
+    let late = h.advance_to(1000);
     assert!(late.is_empty(), "{late:?}");
     assert!(h.log("r1").iter().all(|r| r.step != "seg_b" || r.state == StepState::Started));
     assert_eq!(h.command_count("r1", "cmp"), 0);
@@ -81,7 +74,6 @@ fn failure_in_a_branch_skips_its_downstream_steps() {
 
 #[test]
 fn steps_skipped_for_outputs_are_not_logged_twice() {
-    // only 3d: seg_b and cmp are SKIPPED on arrival (D29); seg_a then fails
     let mut s = scheduler(fork_pipeline());
     s.handle(run(&["3d"], 0), 0);
     s.handle(status("r1", "src", StepState::Done), 10);
@@ -98,7 +90,6 @@ fn steps_skipped_for_outputs_are_not_logged_twice() {
 
 #[test]
 fn unrelated_steps_not_commanded_are_skipped_as_request_failed() {
-    // a and b start together; c <- b ; d <- c ; e <- a. a fails while b runs.
     let p = Pipeline::new(P, DEFAULT_TIMEOUT)
         .step("a", &[])
         .step("b", &[])
@@ -119,7 +110,6 @@ fn unrelated_steps_not_commanded_are_skipped_as_request_failed() {
         ],
         "b is running and gets no record; others in declaration order"
     );
-    // b's later reports are ignored
     assert!(s.handle(status("r1", "b", StepState::Done), 20).is_empty());
     assert!(s.handle(failed("r1", "b", "late"), 30).is_empty());
 }

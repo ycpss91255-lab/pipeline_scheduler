@@ -1,0 +1,7 @@
+# recipe doc
+img := "rust:1-bookworm"
+
+test:
+    docker run --rm -u "$(id -u):$(id -g)" {{img}} echo "a#b"
+    # comment in recipe
+    echo done # trailing

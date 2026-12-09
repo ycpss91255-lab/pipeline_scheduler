@@ -1,0 +1,11 @@
+# yaml comment
+/**:
+  ros__parameters:
+    url: "http://x/#y"
+    s: 'it''s # quoted'
+    plain: a#b
+    v: 1 # trailing
+    script: |
+      echo "# content"
+      # shell comment in block scalar
+    after: 2

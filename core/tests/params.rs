@@ -1,11 +1,8 @@
-//! Request params (S3): forwarded unchanged in every Command; a key that no
-//! step of the pipeline declares rejects the request, naming the key.
 mod common;
 
 use common::*;
 use pipeline_scheduler_core::{Action, Mode, Pipeline, StepOpts, StepState};
 
-/// a accepts "mode"; b accepts "level" and "mode"
 fn p() -> Pipeline {
     Pipeline::new(P, 1000)
         .step_with("a", &[], StepOpts::new().accepts(&["mode"]))
@@ -27,7 +24,6 @@ fn params_go_unchanged_into_every_command() {
     let given = [("level", "3"), ("mode", "fast")];
     let mut cmds = commands(&s.handle(run_on(P, &[], 0, &given), 0));
     cmds.extend(commands(&s.handle(status("r1", "a", StepState::Done), 10)));
-    // every step gets all params, in the order given, even keys it does not declare
     assert_eq!(cmds, vec![("a".to_string(), kv(&given)), ("b".to_string(), kv(&given))]);
 }
 

@@ -1,10 +1,8 @@
-//! Decision (d): one scheduler holds several pipelines, selected by name.
 mod common;
 
 use common::*;
 use pipeline_scheduler_core::{Action, Mode, Outcome, Pipeline, Scheduler, StepState};
 
-/// Two pipelines with different default timeouts (step names unique across both).
 fn two() -> Scheduler {
     Scheduler::new(vec![
         Pipeline::new("set_a", 300).step("src", &[]).step("seg", &["src"]),
@@ -13,7 +11,6 @@ fn two() -> Scheduler {
     .expect("valid pipelines")
 }
 
-/// `timeout_ms` = what is left of the request's time when commanded.
 fn cmd(id: &str, step: &str, timeout_ms: u64) -> Action {
     Action::Command { request_id: id.into(), step: step.into(), mode: Mode::Once, params: vec![], timeout_ms }
 }
@@ -30,13 +27,12 @@ fn run_selects_the_named_pipeline() {
 #[test]
 fn requests_on_different_pipelines_progress_independently() {
     let mut s = two();
-    s.handle(run_on("set_a", &[], 0, &[]), 0); // r1
-    s.handle(run_on("set_b", &[], 0, &[]), 0); // r2
+    s.handle(run_on("set_a", &[], 0, &[]), 0);
+    s.handle(run_on("set_b", &[], 0, &[]), 0);
     let out = s.handle(status("r2", "cam", StepState::Done), 10);
     assert_eq!(finished_in(&out, "r2"), vec![Outcome::Completed]);
     let out = s.handle(status("r1", "src", StepState::Done), 20);
     assert!(out.contains(&cmd("r1", "seg", 280)), "{out:?}");
-    // a step name of another pipeline is unknown for this request
     assert!(s.handle(status("r1", "cam", StepState::Done), 30).is_empty());
 }
 

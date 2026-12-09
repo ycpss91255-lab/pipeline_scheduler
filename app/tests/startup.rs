@@ -1,15 +1,3 @@
-//! Startup check: every config.toml is checked against the module specs
-//! (`check_pipeline`), and step names must be unique across pipelines (a
-//! StepCommand carries no pipeline name). Every error is returned, so the
-//! node can refuse to start and list them all; warnings come separately.
-//!
-//! Topic names are also checked (`check_topics`) under `ns`, the namespace
-//! of the scheduler node, which generated topic names start with.
-//!
-//! `check_startup(configs, modules, ns) -> StartupReport { errors, warnings }`;
-//! `build_scheduler(configs, modules, ns)` returns the core `Scheduler` and
-//! the warnings, or the report when there is any error.
-
 use pipeline_scheduler_app::{build_scheduler, check_startup, StartupError, StartupReport, StartupWarning};
 use pipeline_scheduler_contract::{Endpoint, ModuleSpec, PipelineConfig, Ref, WiringError, WiringWarning};
 use pipeline_scheduler_core::{Action, Event, RunRequest};
@@ -41,7 +29,6 @@ fn modules() -> Vec<ModuleSpec> {
     .collect()
 }
 
-/// A valid two-step pipeline `<name>`: `<a>` (src) -> `<b>` (sink), output from `<b>`.
 fn chain(name: &str, a: &str, b: &str) -> PipelineConfig {
     PipelineConfig::from_toml_str(&format!(
         r#"
@@ -70,8 +57,6 @@ fn chain(name: &str, a: &str, b: &str) -> PipelineConfig {
     .expect("config.toml")
 }
 
-/// `<name>`: step `<a>` (sink) whose input is not connected, plus an output
-/// from an unknown step.
 fn broken(name: &str, a: &str) -> PipelineConfig {
     PipelineConfig::from_toml_str(&format!(
         r#"
@@ -92,7 +77,6 @@ fn broken(name: &str, a: &str) -> PipelineConfig {
     .expect("config.toml")
 }
 
-/// `<name>`: a valid chain plus step `<extra>` that no output needs (G14 warning).
 fn with_unused(name: &str, extra: &str) -> PipelineConfig {
     let mut config = chain(name, &format!("{name}_a"), &format!("{name}_b"));
     let unused = PipelineConfig::from_toml_str(&format!(
@@ -220,7 +204,6 @@ fn build_scheduler_runs_valid_configs_and_returns_warnings() {
     assert_eq!(out[0], Action::Accepted { request_id: "r1".into() });
 }
 
-/// `chain(name, "a", "b")` whose wire publishes on `topic`.
 fn chain_on_topic(name: &str, topic: &str) -> PipelineConfig {
     let mut config = chain(name, "a", "b");
     config.wires[0].topic = Some(topic.into());
@@ -233,7 +216,6 @@ fn ep(step: &str, port: &str) -> Endpoint {
 
 #[test]
 fn topic_collisions_are_errors() {
-    // a.out is overridden onto the generated topic of the output port b.out
     let report = check_startup(&[chain_on_topic("p", "/vision/p/b/out")], &modules(), NS);
     assert_eq!(
         report.errors,
@@ -250,7 +232,6 @@ fn topic_collisions_are_errors() {
 
 #[test]
 fn topics_are_checked_under_the_given_namespace() {
-    // under another namespace b.out is /other/p/b/out: no collision
     let report = check_startup(&[chain_on_topic("p", "/vision/p/b/out")], &modules(), "other");
     assert!(report.is_ok(), "{report:?}");
 }
@@ -260,16 +241,8 @@ fn build_scheduler_refuses_topic_collisions() {
     assert!(build_scheduler(&[chain_on_topic("p", "/vision/p/b/out")], &modules(), NS).is_err());
 }
 
-// ---- topics across pipelines ----
-//
-// An output topic of one pipeline must not be an output topic of another:
-// `StartupError::SharedTopic { topic, first, second }`, each side a
-// `PipelinePort { pipeline, port }`; `first` is the earlier pipeline in the
-// given order. One error per topic and pipeline pair.
-
 use pipeline_scheduler_app::PipelinePort;
 
-/// `chain(name, <name>_a, <name>_b)` whose wire publishes on `topic`.
 fn named_chain_on_topic(name: &str, topic: &str) -> PipelineConfig {
     let mut config = chain(name, &format!("{name}_a"), &format!("{name}_b"));
     config.wires[0].topic = Some(topic.into());
@@ -299,7 +272,6 @@ fn output_topic_shared_by_two_pipelines_is_an_error() {
 
 #[test]
 fn generated_topic_of_another_pipeline_counts() {
-    // p2's wire is overridden onto p1's generated topic for p1_b.out
     let report = check_startup(
         &[chain("p1", "p1_a", "p1_b"), named_chain_on_topic("p2", "/vision/p1/p1_b/out")],
         &modules(),

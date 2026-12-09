@@ -1,7 +1,3 @@
-//! The example node as is (no integration package): subscribes
-//! `topics.input.data`, publishes `topics.output.data` with the prefix.
-//! A Wiring announcement must not change its topics.
-
 use std::process::ExitCode;
 
 use e2e_nodes::{data_qos, process, string_param, PREFIX_PARAM};

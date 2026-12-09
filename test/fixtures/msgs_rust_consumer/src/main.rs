@@ -1,7 +1,3 @@
-// ROS test environment check (issue #2, 第二刀): the Rust bindings that
-// rosidl_generator_rs generates for pipeline_scheduler_msgs compile and
-// expose the fields the integration package needs (StepCommand.params,
-// WiringEntry.step, StepStatus.stamp, StepCommand.timeout_ms).
 use ros_env::diagnostic_msgs::msg::KeyValue;
 use ros_env::pipeline_scheduler_msgs::msg::{StepCommand, StepStatus, Wiring, WiringEntry};
 

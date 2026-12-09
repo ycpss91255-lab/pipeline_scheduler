@@ -1,7 +1,3 @@
-//! Checks for the #2 decisions (2026-12-08): G1 `[[input]]` wiring, G2 topic
-//! names, G3 wiring table, G14 unused-step warning, G15 mode rule, and
-//! request parameters (`Run.params` vs module `[request_params]`).
-
 use pipeline_scheduler_contract::{
     check_pipeline, check_request_params, check_topics, check_wiring, wire_topics, wiring_table,
     Endpoint, ModuleSpec, PipelineConfig, Ref, RequestParamError, WiringEntry, WiringError, WiringWarning,
@@ -63,8 +59,6 @@ fn modules() -> Vec<ModuleSpec> {
     .collect()
 }
 
-/// Two step instances of `seg` (sets A/B), each with its own prompt input.
-/// Wires (0-based): 0 src->seg_a.image, 1 src->seg_b.image, 2 seg_a->cmp.left, 3 seg_b->cmp.right.
 const CONFIG: &str = r#"
 [pipeline]
 name = "demo"
@@ -134,8 +128,6 @@ fn replaced(from: &str, to: &str) -> String {
 fn errors(text: &str) -> Vec<WiringError> {
     check_wiring(&cfg(text), &modules()).expect_err("wiring check should fail")
 }
-
-// ---- G1: [[input]] -----------------------------------------------------------------
 
 #[test]
 fn inputs_count_as_wired() {
@@ -225,8 +217,6 @@ fn input_into_output_port_is_unknown_input_port() {
 #[test]
 fn port_fed_by_both_wire_and_input_is_duplicate() {
     let text = replaced("to = \"seg_b.prompt\"", "to = \"seg_b.image\"");
-    // prompt_b now also feeds seg_b.image (already fed by wire 1); its type is set to
-    // Frame so the type matches and only the duplicate (plus seg_b.prompt unconnected) is left.
     let text = text.replace(
         "type = \"demo_msgs/msg/Prompt\"\nto = \"seg_b.image\"",
         "type = \"demo_msgs/msg/Frame\"\nto = \"seg_b.image\"",
@@ -242,8 +232,6 @@ fn port_fed_by_both_wire_and_input_is_duplicate() {
 fn display_of_input_ref_names_the_input() {
     assert!(Ref::Input { name: "prompt_x".into() }.to_string().contains("prompt_x"));
 }
-
-// ---- G2: topic names ---------------------------------------------------------------
 
 #[test]
 fn default_wire_topic_is_ns_pipeline_producer_step_and_port() {
@@ -271,13 +259,9 @@ fn wire_topic_override_is_used() {
     assert_eq!(topics[3], "/vision/demo/seg_b/mask");
 }
 
-// One output port has exactly one topic (ps-lead, round 2): every wire from the
-// same output must agree on its topic (all the same override, or none).
-
 const W0: &str = "from = \"src.frame\"\nto   = \"seg_a.image\"";
 const W1: &str = "from = \"src.frame\"\nto   = \"seg_b.image\"";
 
-/// CONFIG with wire 0 / wire 1 (both from src.frame) given these topics.
 fn fan_out_topics(t0: Option<&str>, t1: Option<&str>) -> String {
     let mut text = CONFIG.to_string();
     for (w, t) in [(W0, t0), (W1, t1)] {
@@ -307,7 +291,6 @@ fn topic_conflict(errs: &[WiringError]) -> (String, String, Vec<Option<String>>)
 
 #[test]
 fn fan_out_with_one_overridden_wire_is_conflict() {
-    // `None` stands for "no override" (the default topic; ns is not known to check_wiring).
     let errs = errors(&fan_out_topics(None, Some("/custom/frame_b")));
     assert_eq!(errs.len(), 1, "{errs:?}");
     assert_eq!(
@@ -373,12 +356,6 @@ fn display_of_conflicting_topics_marks_default() {
     assert!(msg.contains("default"), "no-override wire should show as default: {msg:?}");
 }
 
-// ---- topic uniqueness (ps-lead, round 3) -------------------------------------------
-// Two different output ports must not end up on one topic, and no output port may
-// publish on an [[input]] topic. Default topics depend on ns, so this check takes ns:
-// check_topics(config, ns).
-
-/// Wires (0-based): 2 = seg_a.mask -> cmp.left, 3 = seg_b.mask -> cmp.right.
 const W2: &str = "from = \"seg_a.mask\"\nto   = \"cmp.left\"";
 const W3: &str = "from = \"seg_b.mask\"\nto   = \"cmp.right\"";
 
@@ -395,7 +372,6 @@ fn topic_errors(text: &str) -> Vec<WiringError> {
     check_topics(&cfg(text), NS).expect_err("topic check should fail")
 }
 
-/// The single TopicCollision in `errs`, as (topic, the two ports sorted).
 fn collision(errs: &[WiringError]) -> (String, Vec<Endpoint>) {
     assert_eq!(errs.len(), 1, "{errs:?}");
     match &errs[0] {
@@ -442,14 +418,12 @@ fn override_hitting_another_ports_default_is_error() {
 
 #[test]
 fn default_collision_depends_on_ns() {
-    // Same override, but with ns "other" the default of seg_b.mask is /other/demo/seg_b/mask.
     let text = with_topic(CONFIG, W2, "/vision/demo/seg_b/mask");
     assert_eq!(check_topics(&cfg(&text), "other"), Ok(()));
 }
 
 #[test]
 fn override_hitting_output_only_port_default_is_error() {
-    // cmp.result is used only by [[output]]; its topic is still its default.
     let text = with_topic(CONFIG, W2, "/vision/demo/cmp/result");
     let errs = topic_errors(&text);
     assert_eq!(
@@ -482,13 +456,10 @@ fn output_topic_equal_to_input_topic_is_error() {
 
 #[test]
 fn same_port_on_one_override_is_not_a_collision() {
-    // One port, one topic, used by its wire and by an [[output]]: no collision with itself.
     let text = with_topic(CONFIG, W2, "/custom/mask_a");
     let text = format!("{text}\n[[output]]\nname = \"mask_a\"\nfrom = \"seg_a.mask\"\n");
     assert_eq!(check_topics(&cfg(&text), NS), Ok(()));
 }
-
-// ---- G3: wiring table ----------------------------------------------------------------
 
 fn entry(step: &str, port: &str, topic: &str) -> WiringEntry {
     WiringEntry { step: step.into(), port: port.into(), topic: topic.into() }
@@ -503,19 +474,15 @@ fn sorted(mut v: Vec<WiringEntry>) -> Vec<WiringEntry> {
 fn wiring_table_has_one_entry_per_connected_port() {
     let table = wiring_table(&cfg(CONFIG), NS);
     let expected = vec![
-        // outputs feeding wires (once each, even with fan-out)
         entry("src", "frame", "/vision/demo/src/frame"),
         entry("seg_a", "mask", "/vision/demo/seg_a/mask"),
         entry("seg_b", "mask", "/vision/demo/seg_b/mask"),
-        // inputs fed by wires
         entry("seg_a", "image", "/vision/demo/src/frame"),
         entry("seg_b", "image", "/vision/demo/src/frame"),
         entry("cmp", "left", "/vision/demo/seg_a/mask"),
         entry("cmp", "right", "/vision/demo/seg_b/mask"),
-        // inputs fed by [[input]] (external topic)
         entry("seg_a", "prompt", "/prompts/a"),
         entry("seg_b", "prompt", "/prompts/b"),
-        // output port used only by [[output]] (no wire): default topic
         entry("cmp", "result", "/vision/demo/cmp/result"),
     ];
     assert_eq!(sorted(table), sorted(expected));
@@ -563,8 +530,6 @@ fn ns_without_leading_slash_gives_single_leading_slash() {
     }
 }
 
-// ---- G14: unused step is a warning -----------------------------------------------
-
 #[test]
 fn clean_config_has_no_errors_or_warnings() {
     let report = check_pipeline(&cfg(CONFIG), &modules());
@@ -574,7 +539,6 @@ fn clean_config_has_no_errors_or_warnings() {
 
 #[test]
 fn step_not_upstream_of_any_output_is_warning_not_error() {
-    // `sink` consumes cmp.result but nothing takes from it, so no output depends on it.
     let text = format!(
         "{CONFIG}\n[[step]]\nname = \"sink\"\nmodule = \"unused_mod\"\n\
          \n[[wire]]\nfrom = \"cmp.result\"\nto = \"sink.result\"\n"
@@ -589,7 +553,6 @@ fn step_not_upstream_of_any_output_is_warning_not_error() {
 
 #[test]
 fn step_reached_only_through_after_is_used() {
-    // `warm` feeds no wire, but cmp (upstream of output 2d) runs after it: a dependency.
     let text = replaced("name = \"cmp\"\nmodule = \"cmp\"\n", "name = \"cmp\"\nmodule = \"cmp\"\nafter = [\"warm\"]\n");
     let text = format!("{text}\n[[step]]\nname = \"warm\"\nmodule = \"camera\"\nmode = \"realtime\"\n");
     let report = check_pipeline(&cfg(&text), &modules());
@@ -615,17 +578,13 @@ fn cycle_is_still_an_error() {
     );
 }
 
-// ---- G15: on_request -> realtime is an error ---------------------------------------
-
 #[test]
 fn realtime_feeding_on_request_is_allowed() {
-    // CONFIG: src (realtime) -> seg_a/seg_b (on_request).
     assert_eq!(check_wiring(&cfg(CONFIG), &modules()), Ok(()));
 }
 
 #[test]
 fn on_request_feeding_realtime_is_error() {
-    // Make cmp realtime: seg_a/seg_b (on_request) now feed a realtime step.
     let text = replaced("name = \"cmp\"\nmodule = \"cmp\"\n", "name = \"cmp\"\nmodule = \"cmp\"\nmode = \"realtime\"\n");
     let errs = errors(&text);
     let mut pairs: Vec<(String, String)> = errs
@@ -643,8 +602,6 @@ fn on_request_feeding_realtime_is_error() {
     let msg = errs[0].to_string();
     assert!(msg.contains("cmp"), "{msg:?}");
 }
-
-// ---- request parameters ------------------------------------------------------------
 
 fn keys(k: &[&str]) -> Vec<String> {
     k.iter().map(|s| s.to_string()).collect()
@@ -667,7 +624,6 @@ fn undeclared_request_param_is_rejected_by_key() {
 
 #[test]
 fn key_declared_only_by_module_not_in_pipeline_is_rejected() {
-    // `unused_mod` declares `only_unused`, but no step of this pipeline uses that module.
     let errs = check_request_params(&cfg(CONFIG), &modules(), &keys(&["only_unused"]))
         .expect_err("key of a module outside the pipeline must be rejected");
     assert_eq!(errs, vec![RequestParamError::Undeclared { key: "only_unused".into() }]);

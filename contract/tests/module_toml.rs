@@ -1,5 +1,3 @@
-//! module.toml parsing (issue #2, 第一刀 3).
-
 use pipeline_scheduler_contract::{ModuleSpec, ParseError, Port};
 
 #[test]
@@ -49,7 +47,6 @@ fn parses_name_inputs_and_outputs() {
 
 #[test]
 fn module_without_inputs_or_outputs_has_empty_lists() {
-    // A source module has no inputs; a sink has no outputs.
     let spec = ModuleSpec::from_toml_str(
         r#"
         [module]
@@ -132,8 +129,6 @@ fn parse_error_is_displayable() {
     assert!(!err.to_string().is_empty());
 }
 
-// ---- round 4: unknown keys and empty names are rejected ----------------------
-
 fn assert_parse_error_mentions(text: &str, key: &str) {
     match ModuleSpec::from_toml_str(text) {
         Ok(spec) => panic!("unknown key {key:?} must be rejected, got {spec:?}"),
@@ -148,7 +143,6 @@ fn unknown_key_in_module_table_is_rejected() {
 
 #[test]
 fn unknown_top_level_table_is_rejected() {
-    // Typo: [[input]] instead of [[inputs]].
     assert_parse_error_mentions(
         "[module]\nname = \"m\"\n[[input]]\nport = \"a\"\ntype = \"demo_msgs/msg/A\"\n",
         "input",
@@ -182,7 +176,6 @@ fn empty_port_name_is_rejected() {
 
 #[test]
 fn empty_port_type_is_rejected() {
-    // An empty type would only ever "match" another empty type; reject it at parse time.
     for side in ["inputs", "outputs"] {
         let text = format!("[module]\nname = \"m\"\n[[{side}]]\nport = \"a\"\ntype = \"\"\n");
         match ModuleSpec::from_toml_str(&text) {
@@ -195,11 +188,8 @@ fn empty_port_type_is_rejected() {
     }
 }
 
-// ---- #2 decisions (2026-12-08): [request_params], G8, G16 ---------------------
-
 #[test]
 fn request_params_keys_are_parsed() {
-    // A module lists the Run.params keys it reads under [request_params].
     let spec = ModuleSpec::from_toml_str(
         r#"
         [module]
@@ -239,7 +229,6 @@ fn unknown_key_in_request_params_is_rejected() {
 
 #[test]
 fn input_and_output_with_same_port_name_is_parse_error() {
-    // G8: port names are unique across a module's inputs and outputs.
     let text = "[module]\nname = \"m\"\n\
                 [[inputs]]\nport = \"image\"\ntype = \"demo_msgs/msg/Frame\"\n\
                 [[outputs]]\nport = \"image\"\ntype = \"demo_msgs/msg/Frame\"\n";
@@ -257,7 +246,6 @@ fn input_and_output_with_same_port_name_is_parse_error() {
 
 #[test]
 fn port_type_must_be_pkg_msg_type() {
-    // G16: only `<pkg>/msg/<Type>`, checked at parse time; the error names the string.
     let bad = [
         "pkg/Type",
         "pkg/srv/X",

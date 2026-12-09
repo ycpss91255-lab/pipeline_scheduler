@@ -1,11 +1,7 @@
-//! scheduler config.toml: pipeline header, module paths, steps, external
-//! inputs, wires and outputs.
-
 use serde::Deserialize;
 
 use crate::{msg_type, non_empty, ParseError};
 
-/// Run mode of a pipeline or step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
@@ -13,7 +9,6 @@ pub enum Mode {
     OnRequest,
 }
 
-/// `<step>.<port>`, split at the first `.` (both parts non-empty).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Endpoint {
     pub step: String,
@@ -32,27 +27,22 @@ impl Endpoint {
     }
 }
 
-/// One `[[step]]`; `mode` is already resolved (falls back to `[pipeline].mode`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step {
     pub name: String,
     pub module: String,
     pub mode: Mode,
     pub after: Vec<String>,
-    /// Per-step time limit (ms); `None` uses only the pipeline's.
     pub timeout_ms: Option<u32>,
 }
 
-/// One `[[wire]]`: an output port feeding an input port.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Wire {
     pub from: Endpoint,
     pub to: Endpoint,
-    /// Topic override (G2); `None` means the generated name.
     pub topic: Option<String>,
 }
 
-/// One `[[input]]`: a topic from outside the pipeline feeding an input port (G1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Input {
     pub name: String,
@@ -61,21 +51,17 @@ pub struct Input {
     pub to: Endpoint,
 }
 
-/// One `[[output]]`: a named pipeline output taken from a step's output port.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Output {
     pub name: String,
     pub from: Endpoint,
 }
 
-/// Parsed config.toml.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PipelineConfig {
     pub name: String,
     pub mode: Mode,
-    /// Default request time limit (ms), used when `Run.deadline_ms` is 0 (G5).
     pub timeout_ms: u32,
-    /// `[modules] paths`: where the module.toml files are (G13); may be empty.
     pub module_paths: Vec<String>,
     pub steps: Vec<Step>,
     pub inputs: Vec<Input>,

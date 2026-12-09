@@ -1,5 +1,3 @@
-//! An invalid pipeline definition cannot build a Scheduler; every error is
-//! reported at once and names the step(s) involved.
 use pipeline_scheduler_core::{Pipeline, PipelineError, Scheduler, StepOpts};
 
 fn errors(p: Pipeline) -> Vec<PipelineError> {
@@ -17,9 +15,7 @@ fn pl() -> Pipeline {
 fn valid_pipelines_build() {
     assert!(Scheduler::new(vec![pl()]).is_ok());
     assert!(Scheduler::new(vec![pl().step("a", &[]).step("b", &["a"])]).is_ok());
-    // declaration order does not matter
     assert!(Scheduler::new(vec![pl().step("b", &["a"]).step("a", &[]).output("o", "b")]).is_ok());
-    // per-step options
     assert!(Scheduler::new(vec![pl()
         .step_with("a", &[], StepOpts::new().timeout_ms(50).accepts(&["level"]))
         .step("b", &["a"])])
@@ -35,7 +31,6 @@ fn several_pipelines_build() {
 
 #[test]
 fn step_name_shared_across_pipelines_is_an_error() {
-    // step names are unique in the whole scheduler: Command carries no pipeline name
     let e = match Scheduler::new(vec![
         Pipeline::new("set_a", 1000).step("src", &[]).step("seg_a", &["src"]),
         Pipeline::new("set_b", 500).step("src", &[]).step("seg_b", &["src"]),

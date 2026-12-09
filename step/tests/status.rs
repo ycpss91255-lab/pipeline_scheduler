@@ -1,9 +1,3 @@
-//! StepStatus content without ROS (issue #2, 第二刀; doc/contract.md 1.3):
-//! STARTED / DONE / FAILED / TIMEOUT with request_id, step, detail (reason
-//! on FAILED / TIMEOUT), duration_ms since STARTED (0 on STARTED) and stamp.
-//! Time is passed in explicitly (a fake clock): `Duration` since the clock's
-//! epoch, as the ROS clock gives it.
-
 use std::time::Duration;
 
 use pipeline_scheduler_step::status::{State, Status, StepRun};
@@ -99,7 +93,6 @@ fn stamp_splits_into_sec_and_nanosec() {
 
 #[test]
 fn each_run_is_independent() {
-    // CONTINUOUS: every iteration is its own run under the same request_id.
     let (a, _) = StepRun::start("r-7", "seg_a", T0);
     let (b, _) = StepRun::start("r-7", "seg_a", T0 + ms(100));
     assert_eq!(a.done(T0 + ms(150)).duration_ms, 150);

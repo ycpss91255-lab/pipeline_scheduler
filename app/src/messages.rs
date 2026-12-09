@@ -1,28 +1,20 @@
-//! Contents of the messages the node sends or reads, as neutral structs
-//! (no ROS types). Codes follow StepCommand.msg and StepStatus.msg.
-
 use std::fmt;
 
 use pipeline_scheduler_core::{Action, LogRecord, Mode, StepState};
 
 use crate::Stamp;
 
-/// StepCommand.ONCE.
 pub const MODE_ONCE: u8 = 1;
 
-/// StepCommand fields.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StepCommandMsg {
     pub request_id: String,
     pub step: String,
     pub mode: u8,
-    /// (key, value) pairs of diagnostic_msgs/KeyValue.
     pub params: Vec<(String, String)>,
-    /// How long the step may take (ms), saturating at `u32::MAX`.
     pub timeout_ms: u32,
 }
 
-/// Run response fields.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunResponseMsg {
     pub request_id: String,
@@ -30,7 +22,6 @@ pub struct RunResponseMsg {
     pub reason: String,
 }
 
-/// StepStatus fields.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StepStatusMsg {
     pub request_id: String,
@@ -47,7 +38,6 @@ pub fn mode_code(mode: Mode) -> u8 {
     }
 }
 
-/// `Some` for `Action::Command` only.
 pub fn step_command(action: &Action) -> Option<StepCommandMsg> {
     match action {
         Action::Command { request_id, step, mode, params, timeout_ms } => Some(StepCommandMsg {
@@ -61,7 +51,6 @@ pub fn step_command(action: &Action) -> Option<StepCommandMsg> {
     }
 }
 
-/// `Some` for `Action::Accepted` and `Action::Rejected` (empty request_id).
 pub fn run_response(action: &Action) -> Option<RunResponseMsg> {
     match action {
         Action::Accepted { request_id } => {
@@ -74,7 +63,6 @@ pub fn run_response(action: &Action) -> Option<RunResponseMsg> {
     }
 }
 
-/// StepStatus state code: STARTED=1, DONE=2, FAILED=3, TIMEOUT=4, SKIPPED=5.
 pub fn state_code(state: StepState) -> u8 {
     match state {
         StepState::Started => 1,
@@ -85,7 +73,6 @@ pub fn state_code(state: StepState) -> u8 {
     }
 }
 
-/// A received StepStatus state code that is unset (0) or unknown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InvalidStateCode(pub u8);
 
@@ -108,7 +95,6 @@ pub fn state_from_code(code: u8) -> Result<StepState, InvalidStateCode> {
     }
 }
 
-/// The StepStatus publishing one action-log record; `duration_ms` saturates at `u32::MAX`.
 pub fn step_status(record: &LogRecord, stamp: Stamp) -> StepStatusMsg {
     StepStatusMsg {
         request_id: record.request_id.clone(),

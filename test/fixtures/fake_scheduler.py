@@ -1,18 +1,4 @@
 #!/usr/bin/env python3
-"""Fake scheduler for the end-to-end test (issue #2, 第二刀).
-
-Node /e2e/pipeline_scheduler with the endpoints of doc/contract.md 1.5
-(~/step_command, ~/step_status, ~/wiring). Drives the fixture nodes of
-test/fixtures/e2e_nodes (started by test/ros_e2e.sh):
-  /e2e/step_node      step seg_a, layer 4 enabled,  paired port in /e2e/seg_a/in -> port out /e2e/seg_a/out
-  /e2e/step_node_off  step seg_b, layer 4 disabled, port in /e2e/seg_b/in -> port out /e2e/seg_b/out
-  /e2e/idle_step_node step seg_c, no command handler, no ports
-  /e2e/plain_node     no integration package,       data /e2e/plain/in -> /e2e/plain/out
-Paired data on seg_a / seg_b is "<request_id>|<payload>"; the node
-publishes "processed: <payload>".
-Prints one "ok: <check>" / "FAIL: <check>: <why>" line per check; exit 1
-if any check failed.
-"""
 import sys
 import time
 
@@ -132,7 +118,6 @@ def main():
     rclpy.init()
     f = Fake()
 
-    # Both step nodes subscribe step_command / wiring and publish step_status.
     nodes = ['idle_step_node', 'step_node', 'step_node_off']
     if not f.wait(lambda: sorted(f.subs(f'{SCHED}/step_command')) == nodes
                   and sorted(f.subs(f'{SCHED}/wiring')) == nodes
@@ -147,9 +132,8 @@ def main():
     f.wait(lambda: f.data_pubs['seg_a'].get_subscription_count() >= 1
            and f.data_pubs['plain'].get_subscription_count() >= 1, 10)
 
-    # Input pairing: the input never arrives -> FAILED after timeout_ms.
     name = 'ONCE, input never arrives -> STARTED, FAILED after timeout_ms naming the port'
-    f.send('seg_a', 'r-other|X')  # another request's input is not taken
+    f.send('seg_a', 'r-other|X')
     f.spin_for(0.5)
     f.command('r-fail', 'seg_a', StepCommand.ONCE, timeout_ms=1000)
     f.spin_for(0.5)
@@ -164,7 +148,6 @@ def main():
     else:
         fail(name, f'after 0.5s={early} {fmt(got)} outputs={f.outputs["seg_a"]}')
 
-    # Input pairing: data first, then the command; other requests' data around it.
     name = 'data before command -> STARTED, DONE, processes that request\'s input'
     f.send('seg_a', 'r-df0|WRONG0')
     f.send('seg_a', 'r-df|D1')
@@ -180,7 +163,6 @@ def main():
     else:
         fail(name, f'{fmt(got)} outputs={f.outputs["seg_a"]}')
 
-    # Input pairing: command first, data later.
     name = 'command before data -> STARTED, waits, DONE when its input arrives'
     f.outputs['seg_a'].clear()
     f.command('r-cf', 'seg_a', StepCommand.ONCE)
@@ -199,7 +181,6 @@ def main():
         fail(name, f'after 1s={waiting} {fmt(got)} outputs={f.outputs["seg_a"]}')
     f.outputs['seg_a'].clear()
 
-    # ONCE -> STARTED, DONE; output produced.
     name = 'ONCE -> STARTED then DONE (request_id, step, duration, stamp), output published'
     f.send('seg_a', 'r-1|A')
     f.spin_for(1.0)
@@ -216,7 +197,6 @@ def main():
     else:
         fail(name, f'{fmt(got)} outputs={f.outputs["seg_a"]}')
 
-    # The node drops the request without a result: FAILED from the package.
     name = 'StepRequest dropped without done/failed -> FAILED "dropped without result"'
     f.send('seg_a', 'r-drop|drop')
     f.spin_for(1.0)
@@ -229,7 +209,6 @@ def main():
     else:
         fail(name, fmt(got))
 
-    # Some items skipped: DONE with the skipped items in detail (done_with).
     name = 'StepRequest::done_with -> STARTED, DONE with detail "skipped: x"'
     f.send('seg_a', 'r-skip|skip:x')
     f.spin_for(1.0)
@@ -242,14 +221,12 @@ def main():
     else:
         fail(name, fmt(got))
 
-    # Wrong step: no answer from anyone.
     name = 'ONCE for an unknown step -> no StepStatus'
     f.command('r-wrong', 'seg_x', StepCommand.ONCE)
     f.spin_for(2.0)
     got = f.status_of('r-wrong')
     fail(name, fmt(got)) if got else ok(name)
 
-    # Invalid mode for its own step: FAILED "invalid mode 0".
     name = 'mode 0 for own step -> FAILED, detail "invalid mode 0"'
     f.command('r-bad', 'seg_a', 0)
     f.wait(lambda: any(s.state == StepStatus.FAILED for s in f.status_of('r-bad')), 10)
@@ -259,7 +236,6 @@ def main():
     else:
         fail(name, fmt(got))
 
-    # No command handler: STARTED, then FAILED "dropped without result".
     name = 'ONCE to a node without on_command -> STARTED, FAILED "dropped without result"'
     f.command('r-idle', 'seg_c', StepCommand.ONCE)
     f.wait(lambda: len(f.status_of('r-idle')) >= 2, 10)
@@ -270,13 +246,11 @@ def main():
     else:
         fail(name, fmt(got))
 
-    # CONTINUOUS: every input is processed until STOP.
     name = 'CONTINUOUS -> STARTED, every input processed, no end status yet'
     f.outputs['seg_a'].clear()
     f.command('r-c1', 'seg_a', StepCommand.CONTINUOUS, [('storage_level', '1')])
     f.wait(lambda: len(f.status_of('r-c1')) >= 1, 10)
     f.spin_for(0.5)
-    # Not paired: any request_id (or none) is processed as it arrives.
     for d in ('r-c1|c1', 'r-zzz|c2', 'c3'):
         f.send('seg_a', d)
         f.spin_for(0.3)
@@ -328,8 +302,6 @@ def main():
     else:
         fail(name, f'{fmt(got)} outputs={f.outputs["seg_a"]}')
 
-    # Wiring: seg_a's input moves to /e2e/rewired/in; seg_b (disabled) and
-    # the plain node are named too but must not move.
     table = Wiring(entries=[
         WiringEntry(step='seg_a', port='in', topic='/e2e/rewired/in'),
         WiringEntry(step='seg_b', port='in', topic='/e2e/rewired/in'),

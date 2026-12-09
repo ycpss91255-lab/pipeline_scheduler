@@ -1,4 +1,3 @@
-//! Duplicate STARTED and FAILED handling.
 mod common;
 
 use common::*;
@@ -55,7 +54,6 @@ fn statuses_after_failure_are_ignored() {
     assert!(s.handle(status("r1", "b", StepState::Started), 20).is_empty());
     assert!(s.handle(status("r1", "b", StepState::Done), 30).is_empty());
     assert!(s.handle(failed("r1", "a", "again"), 40).is_empty());
-    // a failed request no longer has a deadline to hit
     assert!(s.handle(pipeline_scheduler_core::Event::Tick, 5000).is_empty());
 }
 
@@ -63,8 +61,8 @@ fn statuses_after_failure_are_ignored() {
 fn failure_in_one_branch_stops_downstream() {
     let mut h = Harness::new(fork_pipeline())
         .script("src", Some(10))
-        .script("seg_a", None) // fails by hand below
-        .script("seg_b", Some(50)) // DONE at 60, after the failure
+        .script("seg_a", None)
+        .script("seg_b", Some(50))
         .script("cmp", Some(5))
         .script("depth", Some(5));
     h.send(run(&[], 0));
@@ -79,7 +77,7 @@ fn failure_in_one_branch_stops_downstream() {
         !out.iter().any(|a| matches!(a, Action::Log(r) if r.step == "seg_b")),
         "running sibling gets no record: {out:?}"
     );
-    let late = h.advance_to(1000); // seg_b's DONE arrives at 60
+    let late = h.advance_to(1000);
     assert!(late.is_empty(), "{late:?}");
     for step in ["cmp", "depth"] {
         assert_eq!(h.command_count("r1", step), 0, "{step} is downstream of the failure");

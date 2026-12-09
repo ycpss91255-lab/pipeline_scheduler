@@ -1,19 +1,14 @@
-//! JSON Lines action log (D44): one core `LogRecord`, plus the pipeline name
-//! and a timestamp, per line.
-
 use std::io;
 
 use pipeline_scheduler_core::{LogRecord, StepState};
 use serde::{Deserialize, Serialize};
 
-/// A point in time, as builtin_interfaces/Time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stamp {
     pub sec: i32,
     pub nanosec: u32,
 }
 
-/// One action-log line. `state` is written as in StepStatus (`"DONE"`, ...).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LogLine {
     pub request_id: String,
@@ -39,19 +34,16 @@ impl LogLine {
         }
     }
 
-    /// One line of JSON, without a newline (newlines in strings are escaped).
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).expect("a LogLine always serializes")
     }
 
-    /// Write the line followed by `\n`.
     pub fn write_to<W: io::Write>(&self, mut out: W) -> io::Result<()> {
         let mut text = self.to_json();
         text.push('\n');
         out.write_all(text.as_bytes())
     }
 
-    /// Read one line back; every field is required.
     pub fn parse(line: &str) -> Result<Self, serde_json::Error> {
         serde_json::from_str(line)
     }
@@ -64,7 +56,6 @@ mod state_name {
     const STATES: [StepState; 5] =
         [StepState::Started, StepState::Done, StepState::Failed, StepState::Timeout, StepState::Skipped];
 
-    /// Exhaustive, so a new state cannot be left without a name.
     fn name(state: StepState) -> &'static str {
         match state {
             StepState::Started => "STARTED",

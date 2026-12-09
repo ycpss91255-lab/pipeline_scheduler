@@ -1,12 +1,8 @@
-//! Optional per-step `timeout_ms` (G5): counted from the step's command; if
-//! the step is not DONE by then, the scheduler logs it TIMEOUT and the request
-//! ends `TimedOut`; the other steps follow decision (b).
 mod common;
 
 use common::*;
 use pipeline_scheduler_core::{Event, Outcome, Pipeline, StepOpts, StepState};
 
-/// a (step timeout 100) -> b (step timeout 50); request default 1000
 fn timed() -> Pipeline {
     Pipeline::new(P, 1000)
         .step_with("a", &[], StepOpts::new().timeout_ms(100))
@@ -16,9 +12,9 @@ fn timed() -> Pipeline {
 #[test]
 fn next_deadline_includes_the_step_timeout() {
     let mut s = scheduler(timed());
-    s.handle(run(&[], 0), 10); // a commanded at 10
+    s.handle(run(&[], 0), 10);
     assert_eq!(s.next_deadline(), Some(110), "a's step deadline comes before the request's 1010");
-    s.handle(status("r1", "a", StepState::Done), 40); // b commanded at 40
+    s.handle(status("r1", "a", StepState::Done), 40);
     assert_eq!(s.next_deadline(), Some(90));
     s.handle(status("r1", "b", StepState::Done), 60);
     assert_eq!(s.next_deadline(), None);
@@ -49,7 +45,6 @@ fn step_timeout_counts_from_the_command_not_from_started() {
     s.handle(status("r1", "a", StepState::Started), 60);
     let out = s.handle(Event::Tick, 100);
     assert_eq!(finished_in(&out, "r1"), vec![Outcome::TimedOut], "{out:?}");
-    // duration_ms of a scheduler-decided step TIMEOUT also counts from the command
     let a: Vec<_> = logs_in(&out).into_iter().filter(|r| r.step == "a").collect();
     assert_eq!(a.len(), 1, "{out:?}");
     assert_eq!((a[0].state, a[0].duration_ms), (StepState::Timeout, 100));
@@ -57,7 +52,6 @@ fn step_timeout_counts_from_the_command_not_from_started() {
 
 #[test]
 fn done_exactly_at_step_deadline_is_too_late() {
-    // deadlines are checked before the event is applied
     let mut s = scheduler(timed());
     s.handle(run(&[], 0), 0);
     let out = s.handle(status("r1", "a", StepState::Done), 100);
@@ -75,7 +69,6 @@ fn step_done_in_time_keeps_going() {
 
 #[test]
 fn later_step_timeout_counts_from_its_own_command() {
-    // b commanded at 80; its 50 ms run out at 130, well before the request's 1000
     let mut h = Harness::new(timed()).script("a", Some(80)).script("b", None);
     h.send(run(&[], 0));
     h.advance_to(129);
@@ -90,7 +83,6 @@ fn later_step_timeout_counts_from_its_own_command() {
 
 #[test]
 fn step_timeout_running_siblings_follow_rule_b() {
-    // src -> {slow (timeout 30), other} -> join
     let p = Pipeline::new(P, 1000)
         .step("src", &[])
         .step_with("slow", &["src"], StepOpts::new().timeout_ms(30))

@@ -1,11 +1,3 @@
-//! Test harness: fake modules driven by a fake clock.
-//!
-//! A fake module answers every `Command` with STARTED at the same instant,
-//! then DONE after a scripted delay (or never, to exercise the deadline).
-//! The harness feeds those statuses back into the scheduler in time order.
-//!
-//! Request ids are created by the scheduler: `r1`, `r2`, ... in the order
-//! requests are accepted, so tests can name them in advance.
 #![allow(dead_code)]
 
 use std::collections::HashMap;
@@ -15,13 +7,9 @@ use pipeline_scheduler_core::{
     StepStatus,
 };
 
-/// Pipeline name used by the single-pipeline helpers.
 pub const P: &str = "p";
-/// `[pipeline] timeout_ms` of the common pipelines: long enough that only
-/// tests asking for a shorter deadline ever time out.
 pub const DEFAULT_TIMEOUT: u64 = 100_000;
 
-/// A request on pipeline [`P`] without params; `deadline_ms = 0` = pipeline default.
 pub fn run(outputs: &[&str], deadline_ms: u64) -> Event {
     run_on(P, outputs, deadline_ms, &[])
 }
@@ -57,17 +45,14 @@ pub fn failed(request_id: &str, step: &str, detail: &str) -> Event {
     })
 }
 
-/// Scheduler for one pipeline the test knows is valid.
 pub fn scheduler(pipeline: Pipeline) -> Scheduler {
     Scheduler::new(vec![pipeline]).expect("valid pipeline")
 }
 
-/// a -> b
 pub fn chain_pipeline() -> Pipeline {
     Pipeline::new(P, DEFAULT_TIMEOUT).step("a", &[]).step("b", &["a"])
 }
 
-/// src -> {seg_a, seg_b} -> cmp ; seg_a -> depth ; outputs 2d<-cmp, 3d<-depth
 pub fn fork_pipeline() -> Pipeline {
     Pipeline::new(P, DEFAULT_TIMEOUT)
         .step("src", &[])
@@ -82,14 +67,10 @@ pub fn fork_pipeline() -> Pipeline {
 pub struct Harness {
     pub sched: Scheduler,
     pub now: u64,
-    /// step -> delay until DONE (None = never answers DONE)
     scripts: HashMap<String, Option<u64>>,
-    /// (request, step) overrides
     req_scripts: HashMap<(String, String), Option<u64>>,
-    /// (time, seq, event) waiting to be delivered
     pending: Vec<(u64, u64, Event)>,
     seq: u64,
-    /// every action the scheduler emitted, with the time it was emitted
     pub actions: Vec<(u64, Action)>,
 }
 
@@ -110,7 +91,6 @@ impl Harness {
         }
     }
 
-    /// Fake module for `step` answers DONE `delay` ms after its command; None = never.
     pub fn script(mut self, step: &str, delay: Option<u64>) -> Self {
         self.scripts.insert(step.to_string(), delay);
         self
@@ -122,8 +102,6 @@ impl Harness {
         self
     }
 
-    /// Deliver an event at the current time; returns only the actions it caused
-    /// (including actions caused by immediate fake-module replies).
     pub fn send(&mut self, event: Event) -> Vec<Action> {
         let start = self.actions.len();
         self.deliver(event);
@@ -131,8 +109,6 @@ impl Harness {
         self.actions[start..].iter().map(|(_, a)| a.clone()).collect()
     }
 
-    /// Advance the fake clock to `t`, delivering scripted replies in time order,
-    /// then a `Tick` at `t`. Returns the actions emitted during the advance.
     pub fn advance_to(&mut self, t: u64) -> Vec<Action> {
         assert!(t >= self.now, "fake clock must not go backwards");
         let start = self.actions.len();
@@ -183,8 +159,6 @@ impl Harness {
         self.seq += 1;
         self.pending.push((at, self.seq, event));
     }
-
-    // ---- queries over recorded actions ----
 
     pub fn commands(&self, request_id: &str) -> Vec<String> {
         commands_in(self.actions.iter().map(|(_, a)| a), request_id)
@@ -237,7 +211,6 @@ pub fn rec(request_id: &str, step: &str, state: StepState, duration_ms: u64) -> 
     }
 }
 
-/// Request id of the single `Accepted` in `out`.
 pub fn accepted_id(out: &[Action]) -> String {
     let ids: Vec<_> = out
         .iter()
@@ -250,7 +223,6 @@ pub fn accepted_id(out: &[Action]) -> String {
     ids[0].clone()
 }
 
-/// Reasons of every `Rejected` in `out`.
 pub fn rejections(out: &[Action]) -> Vec<String> {
     out.iter()
         .filter_map(|a| match a {
@@ -282,7 +254,6 @@ pub fn rec_detail(request_id: &str, step: &str, state: StepState, duration_ms: u
     LogRecord { detail: detail.to_string(), ..rec(request_id, step, state, duration_ms) }
 }
 
-/// SKIPPED record written because `upstream` failed (decision (a)).
 pub fn skipped_after(request_id: &str, step: &str, upstream: &str) -> LogRecord {
     rec_detail(request_id, step, StepState::Skipped, 0, &format!("upstream {upstream} failed"))
 }

@@ -1,12 +1,3 @@
-//! request_id -> pipeline, kept by the outer layer (a core `LogRecord` has
-//! no pipeline name).
-//!
-//! `RequestPipelines::on_run(pipeline, actions)` remembers the id of an
-//! `Accepted` among the actions returned for that `Run`;
-//! `pipeline_of(request_id)` looks it up; `forget_finished(actions)` drops
-//! every request with a `Finished` among the actions. The node calls it
-//! after it has written the log records of the same batch.
-
 use pipeline_scheduler_app::RequestPipelines;
 use pipeline_scheduler_core::{Action, LogRecord, Mode, Outcome, StepState};
 
@@ -59,7 +50,6 @@ fn finished_request_is_forgotten() {
     r.on_run("vis", &[accepted("r1")]);
     r.on_run("vis", &[accepted("r2")]);
     let batch = [log("r1"), finished("r1")];
-    // the log records of the batch are written first, so r1 is still known
     assert_eq!(r.pipeline_of("r1"), Some("vis"));
     r.forget_finished(&batch);
     assert_eq!(r.pipeline_of("r1"), None);

@@ -1,6 +1,3 @@
-# Interim CI gate (parallel mode): runs every test via `just test`, which runs
-# everything in Docker. To be replaced by the ros_node-rs template CI
-# (ros_node-rs#1) once it lands.
 name: gate
 
 on:

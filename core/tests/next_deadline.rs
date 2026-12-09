@@ -1,5 +1,3 @@
-//! `Scheduler::next_deadline`: earliest absolute deadline among requests in
-//! flight, so the outer layer knows when to send the next Tick.
 mod common;
 
 use common::*;
@@ -33,9 +31,9 @@ fn earliest_absolute_deadline_among_requests() {
 fn rejected_request_does_not_count() {
     let mut s = scheduler(chain_pipeline());
     s.handle(run(&[], 1000), 0);
-    s.handle(run(&["nope"], 10), 0); // unknown output -> rejected
-    s.handle(run_on("ghost", &[], 10, &[]), 0); // unknown pipeline -> rejected
-    s.handle(run_on(P, &[], 10, &[("undeclared", "1")]), 0); // undeclared param -> rejected
+    s.handle(run(&["nope"], 10), 0);
+    s.handle(run_on("ghost", &[], 10, &[]), 0);
+    s.handle(run_on(P, &[], 10, &[("undeclared", "1")]), 0);
     assert_eq!(s.next_deadline(), Some(1000));
 }
 
@@ -47,16 +45,13 @@ fn updated_when_requests_finish() {
     s.handle(run(&[], 800), 0);
     s.handle(run(&[], 0), 0);
 
-    // r2 completes
     s.handle(status("r2", "a", StepState::Done), 10);
     s.handle(status("r2", "b", StepState::Done), 20);
     assert_eq!(s.next_deadline(), Some(800));
 
-    // r3 fails
     s.handle(failed("r3", "a", "boom"), 30);
     assert_eq!(s.next_deadline(), Some(1000));
 
-    // r1 times out; only r4 (pipeline default) is left
     s.handle(Event::Tick, 1000);
     assert_eq!(s.next_deadline(), Some(DEFAULT_TIMEOUT));
 

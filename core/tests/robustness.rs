@@ -1,4 +1,3 @@
-//! Statuses for unknown requests or steps are ignored, never panic.
 mod common;
 
 use common::*;
@@ -19,7 +18,6 @@ fn status_for_unknown_step_is_ignored() {
     h.send(run(&[], 0));
     let out = h.send(status("r1", "ghost", StepState::Done));
     assert!(out.is_empty(), "{out:?}");
-    // the request keeps going normally
     h.advance_to(1000);
     assert_eq!(h.commands("r1"), vec!["a", "b"]);
     assert_eq!(h.finished("r1"), vec![Outcome::Completed]);

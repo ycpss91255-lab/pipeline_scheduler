@@ -1,8 +1,3 @@
-# a -> b: one wire; a's input comes from outside the pipeline.
-# Under the scheduler's namespace /e2e the Wiring announcement gives
-#   a.in  -> /e2e_ext/prompt         ([[input]])
-#   a.out -> /e2e/chain/a/out -> b.in (wire, generated)
-#   b.out -> /e2e/chain/b/out         ([[output]], generated)
 [pipeline]
 name = "chain"
 mode = "on_request"
@@ -15,8 +10,6 @@ paths = ["../modules/fake_a", "../modules/fake_b"]
 name = "a"
 module = "fake_a"
 
-# b's own limit is shorter than the request's: StepCommand.timeout_ms for
-# b is min(5000, time left) = 5000.
 [[step]]
 name = "b"
 module = "fake_b"

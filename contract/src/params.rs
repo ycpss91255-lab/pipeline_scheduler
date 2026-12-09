@@ -1,6 +1,3 @@
-//! Request parameters: `Run.params` keys must be declared under
-//! `[request_params]` by a module that a step of the pipeline uses.
-
 use std::collections::HashSet;
 
 use crate::{ModuleSpec, PipelineConfig};
@@ -11,8 +8,6 @@ pub enum RequestParamError {
     Undeclared { key: String },
 }
 
-/// Check request parameter `keys` against the modules the pipeline's steps use;
-/// reports every undeclared key, in the given order.
 pub fn check_request_params(
     config: &PipelineConfig,
     modules: &[ModuleSpec],

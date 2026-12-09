@@ -1,5 +1,3 @@
-//! Startup check over every config.toml.
-
 use std::fmt;
 use std::path::PathBuf;
 
@@ -10,24 +8,16 @@ use pipeline_scheduler_core::{PipelineError, Scheduler};
 
 use crate::PipelinePlan;
 
-/// A problem that stops the scheduler from starting.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StartupError {
-    /// `check_pipeline` error of one pipeline.
     Wiring { pipeline: String, error: WiringError },
-    /// Two configs with the same pipeline name.
     DuplicatePipeline { pipeline: String },
-    /// One step name in several pipelines (a StepCommand carries no pipeline name).
     StepNameShared { step: String, pipelines: Vec<String> },
-    /// One output topic used by two pipelines; `first` is the earlier pipeline.
     SharedTopic { topic: String, first: PipelinePort, second: PipelinePort },
-    /// One `[module].name` declared in several module directories.
     DuplicateModule { module: String, paths: Vec<PathBuf> },
-    /// The core refused a pipeline the contract check passed.
     Pipeline(PipelineError),
 }
 
-/// An output port of a step of one pipeline.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PipelinePort {
     pub pipeline: String,
@@ -64,7 +54,6 @@ impl fmt::Display for StartupError {
 
 impl std::error::Error for StartupError {}
 
-/// A `check_pipeline` warning of one pipeline.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StartupWarning {
     pub pipeline: String,
@@ -77,7 +66,6 @@ impl fmt::Display for StartupWarning {
     }
 }
 
-/// Every error and warning found at startup.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct StartupReport {
     pub errors: Vec<StartupError>,
@@ -85,16 +73,11 @@ pub struct StartupReport {
 }
 
 impl StartupReport {
-    /// No error (warnings allowed).
     pub fn is_ok(&self) -> bool {
         self.errors.is_empty()
     }
 }
 
-/// Check every config against `modules`, with topic names under `ns` (the
-/// scheduler node's namespace): wiring and topic errors per pipeline (config
-/// order), then duplicate pipeline names, step names shared by pipelines,
-/// and output topics shared by pipelines.
 pub fn check_startup(configs: &[PipelineConfig], modules: &[ModuleSpec], ns: &str) -> StartupReport {
     let mut report = StartupReport::default();
     for config in configs {
@@ -112,7 +95,6 @@ pub fn check_startup(configs: &[PipelineConfig], modules: &[ModuleSpec], ns: &st
             .extend(r.warnings.into_iter().map(|warning| StartupWarning { pipeline: pipeline(), warning }));
     }
 
-    // once per name, at its second occurrence
     let duplicates = configs
         .iter()
         .enumerate()
@@ -120,7 +102,6 @@ pub fn check_startup(configs: &[PipelineConfig], modules: &[ModuleSpec], ns: &st
         .map(|(_, c)| StartupError::DuplicatePipeline { pipeline: c.name.clone() });
     report.errors.extend(duplicates);
 
-    // step name -> distinct pipelines using it, in first-use order
     let mut users: Vec<(&str, Vec<String>)> = Vec::new();
     for config in configs {
         for step in &config.steps {
@@ -144,8 +125,6 @@ pub fn check_startup(configs: &[PipelineConfig], modules: &[ModuleSpec], ns: &st
     report
 }
 
-/// Output topics used by more than one pipeline: one error per topic and
-/// later pipeline, against the first pipeline publishing it.
 fn shared_topics(configs: &[PipelineConfig], ns: &str) -> Vec<StartupError> {
     let mut owners: Vec<(String, PipelinePort)> = Vec::new();
     let mut errors = Vec::new();
@@ -173,7 +152,6 @@ fn shared_topics(configs: &[PipelineConfig], ns: &str) -> Vec<StartupError> {
     errors
 }
 
-/// Each output port of `config` (wired or named by `[[output]]`) with its topic.
 fn output_topics(config: &PipelineConfig, ns: &str) -> Vec<(Endpoint, String)> {
     let is_output = |ep: &Endpoint| config.wires.iter().any(|w| &w.from == ep) || config.outputs.iter().any(|o| &o.from == ep);
     let mut ports: Vec<(Endpoint, String)> = Vec::new();
@@ -186,8 +164,6 @@ fn output_topics(config: &PipelineConfig, ns: &str) -> Vec<(Endpoint, String)> {
     ports
 }
 
-/// The core scheduler for `configs` and the startup warnings, or the full
-/// report when there is any error (the node then refuses to start).
 pub fn build_scheduler(
     configs: &[PipelineConfig],
     modules: &[ModuleSpec],

@@ -1,30 +1,19 @@
-//! config.toml + module.toml -> core pipeline.
-
 use pipeline_scheduler_contract::{ModuleSpec, PipelineConfig};
 use pipeline_scheduler_core::{Pipeline, StepOpts};
 
-/// What the core gets for one pipeline, in plain data.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PipelinePlan {
     pub name: String,
-    /// `[pipeline] timeout_ms`.
     pub timeout_ms: u64,
-    /// Steps in config order.
     pub steps: Vec<StepPlan>,
-    /// (output name, producing step), in config order.
     pub outputs: Vec<(String, String)>,
 }
 
-/// One step of a [`PipelinePlan`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StepPlan {
     pub name: String,
-    /// Upstream steps of the wires into this step (wire order), then `after`;
-    /// each once. External inputs add none.
     pub deps: Vec<String>,
-    /// `[[step]] timeout_ms`.
     pub timeout_ms: Option<u64>,
-    /// Request param keys of the step's module (`[request_params]`).
     pub accepts: Vec<String>,
 }
 
@@ -68,7 +57,6 @@ impl PipelinePlan {
         }
     }
 
-    /// The core `Pipeline` for this plan.
     pub fn to_pipeline(&self) -> Pipeline {
         let mut pipeline = Pipeline::new(&self.name, self.timeout_ms);
         for step in &self.steps {

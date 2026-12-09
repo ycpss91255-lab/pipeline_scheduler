@@ -1,24 +1,3 @@
-//! Parameter layers (doc/node-spec.md, "參數分層"): repo param file <
-//! deployment param file < `-p` at start.
-//!
-//! rcl alone does not give that order: with two `--params-file`, a value in
-//! the later file beats a `-p` given on the command line. So this crate takes
-//! the `-p` rules of the command line and hands them to the node again as
-//! node-specific arguments (rclrs `NodeOptions::arguments`), which rank above
-//! every global argument, param files included. The rules are passed on
-//! verbatim: rcl parses them as it parses the original, so value types
-//! keep their usual meaning. A node-name prefix (`-p <node>:<name>:=<value>`)
-//! is passed on too, but rclrs 0.8 only applies `-p` rules stored under
-//! `/**` or the node's fully qualified name, and rcl does not accept a `/`
-//! in that prefix: a prefixed rule has no effect on the node either way.
-//!
-//! ```ignore
-//! let node = executor.create_node(
-//!     "my_node".arguments(pipeline_scheduler::params::cli_param_args(std::env::args())),
-//! )?;
-//! ```
-
-/// ROS arguments that take a value in the next argument (besides `-p`).
 const VALUE_FLAGS: &[&str] = &[
     "-r",
     "--remap",
@@ -29,9 +8,6 @@ const VALUE_FLAGS: &[&str] = &[
     "--log-config-file",
 ];
 
-/// The `-p` / `--param` rules (`[<node>:]<name>:=<value>`) of `args`, in
-/// order. Only arguments inside a `--ros-args` section count; a section ends
-/// at `--` or at the end of `args`, and there may be several sections.
 pub fn cli_param_rules<I, S>(args: I) -> Vec<String>
 where
     I: IntoIterator<Item = S>,
@@ -53,7 +29,6 @@ where
                 None => break,
             },
             flag if VALUE_FLAGS.contains(&flag) => {
-                // Skip the flag's value, so it is never read as a flag.
                 if args.next().is_none() {
                     break;
                 }
@@ -64,9 +39,6 @@ where
     rules
 }
 
-/// Node arguments that apply the `-p` rules of `args` again, above both
-/// param files: `--ros-args -p <rule>...`, or nothing when there is no rule.
-/// Pass the result to rclrs `NodeOptions::arguments`.
 pub fn cli_param_args<I, S>(args: I) -> Vec<String>
 where
     I: IntoIterator<Item = S>,
@@ -143,9 +115,6 @@ mod tests {
         );
     }
 
-    /// The rule is passed on unchanged, prefix included. It still has no
-    /// effect on the node: rclrs 0.8 only applies `-p` rules stored under
-    /// `/**` or the node's fully qualified name (doc/node-spec.md, 參數分層).
     #[test]
     fn node_name_prefix_is_passed_on_unchanged() {
         assert_eq!(

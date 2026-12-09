@@ -1,6 +1,3 @@
-//! Wiring check: types on both ends of every wire must match, and errors must
-//! say which step and which port (issue #2, 第一刀 3 + 驗收關卡).
-
 use pipeline_scheduler_contract::{check_wiring, ModuleSpec, PipelineConfig, Ref, WiringError};
 
 const FRAME: &str = "demo_msgs/msg/Frame";
@@ -69,10 +66,6 @@ name = "cmp"
 module = "cmp"
 "#;
 
-/// Fan-out: src.frame feeds seg_a and seg_b.
-/// Wire indices (0-based, config order; used by `Ref::Wire`):
-/// 0 src->seg_a, 1 src->seg_b, 2 seg_a->cmp.left, 3 seg_b->cmp.right; appended wires get 4.
-/// Sync: cmp takes one input from seg_a and one from seg_b.
 const WIRES_OK: &str = r#"
 [[wire]]
 from = "src.frame"
@@ -107,8 +100,6 @@ fn errors(steps: &str, wires: &str, outputs: &str) -> Vec<WiringError> {
         .expect_err("wiring check should fail")
 }
 
-// ---- 3. matching wiring passes -------------------------------------------
-
 #[test]
 fn matching_wiring_with_fan_out_and_sync_passes() {
     let res = check_wiring(&config(STEPS, WIRES_OK, OUTPUTS_OK), &modules());
@@ -122,11 +113,8 @@ fn output_taken_from_intermediate_step_passes() {
     assert_eq!(res, Ok(()));
 }
 
-// ---- 4. type mismatch -----------------------------------------------------
-
 #[test]
 fn type_mismatch_names_both_ends_and_types() {
-    // seg_a.mask (Mask) -> seg_b.image (Frame): wrong type.
     let wires = WIRES_OK.replace(
         "from = \"src.frame\"\nto   = \"seg_b.image\"",
         "from = \"seg_a.mask\"\nto   = \"seg_b.image\"",
@@ -148,11 +136,9 @@ fn type_mismatch_names_both_ends_and_types() {
 
 #[test]
 fn type_compare_is_exact_string_match() {
-    // Same short name, different package -> mismatch.
     let mut mods = modules();
     mods[0].outputs[0].ty = "other_msgs/msg/Frame".into();
     let errs = check_wiring(&config(STEPS, WIRES_OK, OUTPUTS_OK), &mods).unwrap_err();
-    // Both fan-out wires from src.frame now mismatch.
     assert_eq!(errs.len(), 2, "{errs:?}");
     for to in ["seg_a", "seg_b"] {
         assert!(
@@ -167,14 +153,10 @@ fn type_compare_is_exact_string_match() {
     }
 }
 
-// ---- 5. port does not exist -----------------------------------------------
-
 #[test]
 fn unknown_output_port_on_wire_names_step_and_port() {
     let wires = WIRES_OK.replace("from = \"seg_a.mask\"", "from = \"seg_a.masks\"");
     let errs = errors(STEPS, &wires, OUTPUTS_OK);
-    // cmp.left exists and is the target of a wire, so it counts as connected:
-    // only the bad output port is reported (lead decision, round 4).
     assert_eq!(errs.len(), 1, "{errs:?}");
     assert!(
         matches!(
@@ -202,7 +184,6 @@ fn unknown_input_port_on_wire_names_step_and_port() {
 
 #[test]
 fn wiring_into_an_output_port_is_unknown_input_port() {
-    // seg_a.mask is an output, not an input.
     let wires = format!("{WIRES_OK}\n[[wire]]\nfrom = \"seg_b.mask\"\nto = \"seg_a.mask\"\n");
     let errs = errors(STEPS, &wires, OUTPUTS_OK);
     assert_eq!(errs.len(), 1, "{errs:?}");
@@ -216,13 +197,10 @@ fn wiring_into_an_output_port_is_unknown_input_port() {
     );
 }
 
-// ---- 6. step / module does not exist ---------------------------------------
-
 #[test]
 fn wire_from_unknown_step_is_error() {
     let wires = WIRES_OK.replace("from = \"seg_b.mask\"", "from = \"seg_c.mask\"");
     let errs = errors(STEPS, &wires, OUTPUTS_OK);
-    // cmp.right exists, so it still counts as connected: exactly one error.
     assert_eq!(errs.len(), 1, "{errs:?}");
     assert!(
         matches!(
@@ -265,7 +243,6 @@ fn output_from_unknown_step_is_error() {
 fn step_whose_module_has_no_module_toml_is_error() {
     let steps = format!("{STEPS}\n[[step]]\nname = \"extra\"\nmodule = \"missing_mod\"\n");
     let errs = errors(&steps, WIRES_OK, OUTPUTS_OK);
-    // Its ports are unknown, so no follow-up port errors are invented for it.
     assert_eq!(errs.len(), 1, "{errs:?}");
     assert!(
         matches!(
@@ -275,8 +252,6 @@ fn step_whose_module_has_no_module_toml_is_error() {
         "{errs:?}"
     );
 }
-
-// ---- 7. unconnected input --------------------------------------------------
 
 #[test]
 fn unconnected_input_names_step_and_port() {
@@ -293,8 +268,6 @@ fn unconnected_input_names_step_and_port() {
     );
 }
 
-// ---- 8. same input wired twice (lead inference, not explicit in issue #2) ---
-
 #[test]
 fn input_wired_twice_is_error() {
     let wires = format!("{WIRES_OK}\n[[wire]]\nfrom = \"seg_b.mask\"\nto = \"cmp.left\"\n");
@@ -305,8 +278,6 @@ fn input_wired_twice_is_error() {
         "{errs:?}"
     );
 }
-
-// ---- 9. output refers to a missing port ------------------------------------
 
 #[test]
 fn output_from_unknown_port_names_step_and_port() {
@@ -338,13 +309,8 @@ fn output_from_input_port_is_unknown_output_port() {
     );
 }
 
-// ---- 10. all errors reported at once ---------------------------------------
-
 #[test]
 fn reports_all_errors_not_just_the_first() {
-    // 1) type mismatch: src.frame (Frame) -> cmp.left (Mask)
-    // 2) cmp.right unconnected
-    // 3) unknown output port on output: seg_a.nothing
     let wires = r#"
 [[wire]]
 from = "src.frame"
@@ -376,8 +342,6 @@ to   = "cmp.left"
             if step == "seg_a" && port == "nothing" && name == "x"
     )));
 }
-
-// ---- 11. Display text points at the location --------------------------------
 
 fn assert_mentions(err: &WiringError, needles: &[&str]) {
     let text = err.to_string();
@@ -445,12 +409,9 @@ fn display_from_real_check_mentions_location() {
     let errs = errors(STEPS, &wires, OUTPUTS_OK);
     let all: String = errs.iter().map(|e| e.to_string() + "\n").collect();
     assert!(all.contains("cmp") && all.contains("rigth"), "{all}");
-    // WiringError is a std error.
     let _: &dyn std::error::Error = &errs[0];
     let _ = RESULT;
 }
-
-// ---- 12. names must be unique; after must refer to real steps; no cycles ----
 
 #[test]
 fn duplicate_step_name_is_error() {
@@ -494,7 +455,6 @@ fn duplicate_output_name_is_error() {
 
 #[test]
 fn cycle_through_wires_and_after_is_error() {
-    // Wires: src -> seg_a/seg_b -> cmp. Adding `src after cmp` closes a loop.
     let steps = STEPS.replace("mode = \"realtime\"\n", "mode = \"realtime\"\nafter = [\"cmp\"]\n");
     assert_ne!(steps, STEPS, "fixture replace must hit");
     let errs = errors(&steps, WIRES_OK, OUTPUTS_OK);
@@ -533,8 +493,6 @@ fn display_of_duplicate_and_cycle_errors_mentions_names() {
     );
 }
 
-// ---- 13. round 4: reference locations, duplicate ports, no cascades ---------
-
 #[test]
 fn display_of_unknown_reference_mentions_where_it_was_referenced() {
     let cases: [(WiringError, &[&str]); 4] = [
@@ -570,7 +528,7 @@ fn display_of_unknown_reference_mentions_where_it_was_referenced() {
 #[test]
 fn duplicate_input_port_in_module_is_error() {
     let mut mods = modules();
-    let dup = mods[1].inputs[0].clone(); // seg.image
+    let dup = mods[1].inputs[0].clone();
     mods[1].inputs.push(dup);
     let errs = check_wiring(&config(STEPS, WIRES_OK, OUTPUTS_OK), &mods).unwrap_err();
     assert!(
@@ -585,7 +543,7 @@ fn duplicate_input_port_in_module_is_error() {
 #[test]
 fn duplicate_output_port_in_module_is_error() {
     let mut mods = modules();
-    let dup = mods[2].outputs[0].clone(); // cmp.result
+    let dup = mods[2].outputs[0].clone();
     mods[2].outputs.push(dup);
     let errs = check_wiring(&config(STEPS, WIRES_OK, OUTPUTS_OK), &mods).unwrap_err();
     assert!(
@@ -607,8 +565,6 @@ fn display_of_duplicate_port_mentions_module_and_port() {
 
 #[test]
 fn wire_from_step_with_unknown_module_still_connects_downstream_input() {
-    // `extra` has no module.toml; its wire into seg_a.image must still count as
-    // connecting seg_a.image (no UnconnectedInput cascade, lead decision round 4).
     let steps = format!("{STEPS}\n[[step]]\nname = \"extra\"\nmodule = \"missing_mod\"\n");
     let wires = WIRES_OK.replace(
         "from = \"src.frame\"\nto   = \"seg_a.image\"",

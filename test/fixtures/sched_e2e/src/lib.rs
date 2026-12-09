@@ -1,28 +1,3 @@
-//! A fake module node made with the integration package: input port `in`,
-//! output port `out` (G8: the names differ). Their layers 1–3 topics come
-//! from the parameters `topics.input.in` / `topics.output.out`; the
-//! scheduler's Wiring announcement moves them.
-//!
-//! Data and commands travel on different topics, so a command may arrive
-//! before the input it needs. The integration package pairs them: data
-//! between steps is the string `<request_id>|<payload>` and the node gives
-//! the package the function that reads the request id ([`Input::Paired`]);
-//! an external input carries no request id and the newest message is used
-//! ([`Input::Latest`]). The package calls the command handler once the
-//! input is there, or reports FAILED when `StepCommand.timeout_ms` passes
-//! first.
-//!
-//! On a ONCE command the node turns the input payload into an output with
-//! `transform(payload, params)`, prints
-//! `<name>: <request_id> params=<k=v,...> in=<payload> out=<output>` on
-//! stdout, reports DONE and publishes `<request_id>|<output>`. A fake whose
-//! module.toml declares the request parameter `delay_out_ms` (fake_a only;
-//! a module reads only the keys it declares) publishes `n` ms after DONE
-//! when the request carries `delay_out_ms=<n>`, so the next step's command
-//! arrives before its input. Such a fake also reads the request parameter
-//! `done_detail`: with `done_detail=<text>` it reports DONE with that
-//! detail (`StepRequest::done_with`, some items skipped).
-
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -33,34 +8,24 @@ use ros_env::std_msgs::msg::String as StringMsg;
 
 pub type Transform = fn(&str, &[(String, String)]) -> String;
 
-/// How the fake's input port `in` is registered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Input {
-    /// From another step: paired by the request id in the data.
     Paired,
-    /// External (no request id): the newest message.
     Latest,
 }
 
-/// Request parameter: publish the output this many ms after DONE.
 pub const DELAY_PARAM: &str = "delay_out_ms";
 
-/// Request parameter: report DONE with this detail.
 pub const DETAIL_PARAM: &str = "done_detail";
 
-/// The request id of `<request_id>|<payload>` ("" if there is none).
 pub fn request_id_of(data: &str) -> String {
     data.split_once('|').map(|(r, _)| r.to_string()).unwrap_or_default()
 }
 
-/// The payload of `<request_id>|<payload>` (all of it if there is no '|').
 pub fn payload_of(data: &str) -> &str {
     data.split_once('|').map_or(data, |(_, p)| p)
 }
 
-/// Run fake module node `name` until it is stopped.
-/// `reads_delay`: the module declares [`DELAY_PARAM`] and [`DETAIL_PARAM`]
-/// in `[request_params]`.
 pub fn main(name: &str, input: Input, reads_delay: bool, transform: Transform) -> ExitCode {
     match run(name, input, reads_delay, transform) {
         Ok(()) => ExitCode::SUCCESS,
@@ -77,7 +42,6 @@ fn string_param(node: &Node, name: &str) -> Result<MandatoryParameter<Arc<str>>,
         .map_err(|e| format!("parameter '{name}': {e}").into())
 }
 
-/// Between processing stages: reliable, volatile, keep last 10.
 fn data_qos() -> QoSProfile {
     QOS_PROFILE_DEFAULT.reliable().volatile().keep_last(10)
 }
