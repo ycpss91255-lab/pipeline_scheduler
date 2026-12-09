@@ -29,6 +29,52 @@
 - 核心不綁 ROS（D9）。ROS 2 只作為最外層的通訊方式，透過 `rclrs` 接入
 - 支援 amd64 與 arm64，與 base 一致（D15）
 
+## crate
+
+| crate | 目錄 | 是否需要 ROS | 用途 |
+|---|---|---|---|
+| `pipeline_scheduler_core` | `core/` | 否 | 排程核心：請求狀態機 |
+| `pipeline_scheduler_contract` | `contract/` | 否 | 解析 `module.toml`、`config.toml`，檢查接線，產生 topic 與接線表 |
+| `pipeline_scheduler_app` | `app/` | 否 | 把 contract 和 core 接起來，給排程器 node 用 |
+| `pipeline_scheduler` | `ros/` | 是 | 排程器 node（下節） |
+| `pipeline_scheduler_step` | `step/` | 是 | 模組 node 用的整合套件，用法見 [step/README.md](step/README.md) |
+
+前三個在根目錄的 Cargo workspace，`just test-rust` 測試；`ros/`、`step/` 各自是獨立 workspace，需要 source 過的 ROS 環境，由 `just test-ros` 建置測試。
+
+### `pipeline_scheduler_core`
+
+排程器只是指揮：告訴步驟何時執行、記錄它們的回報；資料在模組之間直接傳，不經過核心（D44）。核心不讀時鐘、不開執行緒、不做 I/O：外層把 ROS 訊息轉成 `Event`，呼叫 `Scheduler::handle`，再依序執行回傳的 `Action`。
+
+- `Pipeline::new(name, timeout_ms)`：建立一條 pipeline，`timeout_ms` 是請求的預設期限。`.step(name, deps)` 加步驟與它的前置步驟，`.step_with(name, deps, StepOpts::new().timeout_ms(ms).accepts(&[key]))` 另外指定步驟自己的期限與接受的請求參數，`.output(name, step)` 宣告輸出由哪一步產生。宣告順序不影響結果
+- `Scheduler::new(pipelines)`：不合法的定義會被拒絕，並列出所有 `PipelineError`（pipeline 名稱重複、同一個步驟名稱出現在多條 pipeline、期限為 0、步驟重複、依賴不存在的步驟、輸出來自不存在的步驟、依賴循環）
+- `Scheduler::handle(event, now_ms) -> Vec<Action>`：唯一會改變狀態的入口。事件是 `Event::Run`（請求）、`Event::Status`（模組回報）、`Event::Tick`（時間經過）；動作依序是 `Accepted`／`Rejected`、`Command`、`Log`（一筆 action log）、`Finished`（帶 `Outcome`）
+- `Scheduler::next_deadline()`：下一個期限。每次 `handle` 後，外層依它設一次性計時器，到時送 `Tick`；固定週期送 `Tick` 也可以
+
+`now_ms` 由呼叫端提供，任何單調遞增的毫秒時鐘都可以（測試用假時鐘）；時鐘倒退不會 panic，受影響的耗時記為 0。期限在套用事件之前檢查，所以剛好在期限那一刻或之後到的回報會被忽略，請求改為逾時。請求 id 依序是 `r1`、`r2`…，同一個排程器內不重複使用。
+
+步驟的指揮、失敗與逾時時的 SKIPPED 記錄、耗時的算法，規則見 [doc/contract.md](doc/contract.md)。
+
+### `pipeline_scheduler_contract`
+
+- `ModuleSpec::from_toml_str`、`PipelineConfig::from_toml_str`：解析 `module.toml`、`config.toml`，格式錯誤回 `ParseError`
+- `check_pipeline(config, modules)`：所有接線錯誤（`WiringError`）加上警告（`WiringWarning`，例如沒有輸出用到的步驟）；`check_wiring` 只回錯誤
+- `check_topics(config, ns)`：namespace `ns` 下的 topic 撞名
+- `wire_topics`、`wiring_table(config, ns)`：每條線的 topic，以及排程器要公告的完整接線表
+- `check_request_params(config, modules, keys)`：請求參數 key 是否都有 pipeline 用到的模組在 `[request_params]` 宣告，列出所有未宣告的 key
+
+格式、檢查規則與錯誤訊息見 [doc/contract.md](doc/contract.md) 第 2、3 章，topic 名稱見第 1.5、4 章。
+
+### `pipeline_scheduler_app`
+
+排程器 node 用的純 Rust 膠合層，不依賴 ROS（D9）：
+
+- `PipelinePlan::from_config(config, modules)` → `to_pipeline()`：把 `config.toml` 和 `module.toml` 轉成核心的 `Pipeline`
+- `check_startup(configs, modules, ns)`、`build_scheduler(configs, modules, ns)`：所有 config 的啟動檢查（見下節「啟動檢查」）；`build_scheduler` 通過時回傳核心排程器與警告，否則回傳完整報告
+- `module_dirs(config_file, config)`、`collect_modules(found)`：找出各 config 的模組目錄，合併讀到的 `module.toml`
+- `RequestPipelines`：request id 對應 pipeline 名稱，供 action log 使用
+- `LogLine`：一行 JSON Lines action log（`to_json`、`write_to`、`parse`）
+- `step_command`、`run_response`、`step_status`：node 要送出的訊息內容，用不含 ROS 型別的結構表示
+
 ## 排程器 node（`ros/`，ROS 套件 `pipeline_scheduler`）
 
 用途：讀取一或多份 `config.toml`（每份一條 pipeline），啟動時檢查接線，然後依請求指揮各模組的步驟，並記錄每一步的狀態與耗時（action log）。資料在模組之間直接傳，排程器不經手資料（D44）。格式與訊息規格見 [doc/contract.md](doc/contract.md)。
@@ -74,6 +120,13 @@ action log 也會寫成 JSON Lines 檔（附加寫入），一行一筆，欄位
 - 同一個 `[module].name` 出現在不同目錄（同一個目錄被多份 config 列出時只讀一次）
 
 就緒檔與正常結束（SIGINT／SIGTERM）照 ros_node-rs 範本的規範。
+
+crate 內的模組：
+
+- `load`：讀所有 `config.toml` 與其 `[modules] paths` 下的 `module.toml`，做啟動檢查並建立核心排程器；所有問題一次列出
+- `params`：參數分層（repo 參數檔 < 部署參數檔 < 啟動時的 `-p`）。只靠 rcl 時，第二個 `--params-file` 會蓋過命令列的 `-p`，所以 `cli_param_args` 取出命令列 `--ros-args` 區段裡的 `-p` 規則，原樣當成 node 專屬參數（rclrs `NodeOptions::arguments`）再交給 node 一次，排在所有參數檔之上。帶 node 名稱前綴的規則（`-p <node>:<name>:=<value>`）也會轉交，但 rclrs 0.8 只套用存在 `/**` 或 node 全名下的規則，所以對 node 仍然無效
+- `ready`：就緒檔。啟動時刪掉舊的（容器重啟留下的不能算就緒），初始化完成後寫入 `<pid> <starttime>`（`/proc/<pid>/stat` 第 22 欄，PID 被重用時不會誤判），正常結束時刪除。檔案在 `$ROS_NODE_READY_DIR`（未設時用預設目錄）下，檔名是 node 全名去掉開頭的 `/`、其餘 `/` 換成 `.`（`/t/ros_node` → `t.ros_node`）。寫入時先寫旁邊的暫存檔再改名，檔案一出現就是完整內容
+- `shutdown`：rclrs 不裝 signal handler，預設動作會在 `spin` 返回前結束程序，之後的清理（例如刪就緒檔）不會執行。`halt_on_signals` 讓第一個 SIGINT 或 SIGTERM 停止 executor 的 spin；同一種 signal 第二次會走預設動作，卡住的 node 仍可中斷
 
 ## 狀態
 
