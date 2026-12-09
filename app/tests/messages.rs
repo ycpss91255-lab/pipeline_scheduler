@@ -1,8 +1,3 @@
-//! Core actions -> contents of the messages the node sends, as neutral
-//! structs (no ROS types): `Action::Command` -> StepCommand fields,
-//! `Action::Accepted` / `Action::Rejected` -> the Run response.
-//! Mode codes follow StepCommand.msg (ONCE=1, CONTINUOUS=2, STOP=3).
-
 use pipeline_scheduler_app::{mode_code, run_response, step_command, RunResponseMsg, StepCommandMsg, MODE_ONCE};
 use pipeline_scheduler_core::{Action, LogRecord, Mode, Outcome, StepState};
 

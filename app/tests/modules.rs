@@ -1,15 +1,3 @@
-//! Finding module.toml files (G13) and merging them over several configs.
-//!
-//! - `module_dirs(config_file, config)`: each `[modules] paths` entry is a
-//!   directory holding `module.toml`, relative to the directory of the
-//!   config file (an absolute path stays as it is); config order.
-//! - `collect_modules(found)`: `found` is every (module directory, parsed
-//!   module.toml) the node read, over all configs, in order. The same
-//!   directory listed by several configs is loaded once. Two different
-//!   directories declaring the same `[module].name` is a startup error
-//!   `StartupError::DuplicateModule { module, paths }` (paths in first-seen
-//!   order); every such module is reported.
-
 use std::path::{Path, PathBuf};
 
 use pipeline_scheduler_app::{collect_modules, module_dirs, StartupError};

@@ -1,18 +1,3 @@
-//! config.toml + module.toml -> core pipeline.
-//!
-//! `PipelinePlan::from_config(config, modules)` is a plain, inspectable view
-//! of what the core gets; `PipelinePlan::to_pipeline()` builds the core
-//! `Pipeline` from it.
-//!
-//! - name and `timeout_ms` come from `[pipeline]`; per-step `timeout_ms`
-//!   from `[[step]]`.
-//! - A step's dependencies are the upstream steps of the wires into it (wire
-//!   order), then its `after` list; each step once (first occurrence kept).
-//!   An external `[[input]]` adds no dependency.
-//! - Outputs map each `[[output]]` name to the step of its `from` (config order).
-//! - A step accepts the request param keys its module declares under
-//!   `[request_params]`.
-
 use pipeline_scheduler_app::{PipelinePlan, StepPlan};
 use pipeline_scheduler_contract::{ModuleSpec, PipelineConfig};
 use pipeline_scheduler_core::{Action, Event, Mode, Outcome, RunRequest, Scheduler, StepState, StepStatus};
@@ -62,8 +47,6 @@ fn modules() -> Vec<ModuleSpec> {
     .collect()
 }
 
-/// camera -> seg_a, seg_b (prompts are external inputs) -> cmp.
-/// `cmp` also lists `seg_a` in `after` (a duplicate of a wire) and `camera`.
 const CONFIG: &str = r#"
 [pipeline]
 name = "vis"
@@ -162,14 +145,12 @@ fn plan_takes_per_step_timeout() {
 fn external_input_adds_no_dependency() {
     let p = plan();
     assert!(step(&p, "camera").deps.is_empty());
-    // seg_a is fed by camera (wire) and prompt_a (external input): only camera
     assert_eq!(step(&p, "seg_a").deps, strings(&["camera"]));
     assert_eq!(step(&p, "seg_b").deps, strings(&["camera"]));
 }
 
 #[test]
 fn deps_are_wire_upstreams_then_after_without_duplicates() {
-    // wires into cmp: seg_b, seg_a (wire order); after: seg_a (dup), camera
     assert_eq!(step(&plan(), "cmp").deps, strings(&["seg_b", "seg_a", "camera"]));
 }
 
@@ -236,8 +217,6 @@ fn step_accepts_its_module_request_params() {
     assert_eq!(step(&p, "cmp").accepts, strings(&["storage_level", "cmp_mode"]));
 }
 
-// ---- the plan drives the core as configured ----
-
 fn scheduler() -> Scheduler {
     Scheduler::new(vec![plan().to_pipeline()]).expect("valid pipeline")
 }
@@ -294,7 +273,7 @@ fn core_pipeline_uses_the_pipeline_timeout() {
 fn core_pipeline_uses_the_step_timeout() {
     let mut s = scheduler();
     s.handle(run(&[], &[]), 0);
-    s.handle(done("camera"), 100); // seg_a commanded at 100, limit 800
+    s.handle(done("camera"), 100);
     assert_eq!(s.next_deadline(), Some(900));
 }
 

@@ -1,6 +1,3 @@
-//! request_id -> pipeline name, kept by the outer layer (a core `LogRecord`
-//! has no pipeline name).
-
 use std::collections::HashMap;
 
 use pipeline_scheduler_core::Action;
@@ -11,7 +8,6 @@ pub struct RequestPipelines {
 }
 
 impl RequestPipelines {
-    /// Remember the request accepted among the actions of a `Run` of `pipeline`.
     pub fn on_run(&mut self, pipeline: &str, actions: &[Action]) {
         for action in actions {
             if let Action::Accepted { request_id } = action {
@@ -24,8 +20,6 @@ impl RequestPipelines {
         self.by_id.get(request_id).map(String::as_str)
     }
 
-    /// Drop every request with a `Finished` among `actions`. Call after the
-    /// log records of the same batch are written.
     pub fn forget_finished(&mut self, actions: &[Action]) {
         for action in actions {
             if let Action::Finished { request_id, .. } = action {
