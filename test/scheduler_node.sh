@@ -1,25 +1,4 @@
 #!/usr/bin/env bash
-# Integration test of the scheduler node (issue #1): crate + ROS package
-# `pipeline_scheduler` in ros/ (its own Cargo workspace), executable
-# `pipeline_scheduler`.
-#
-# Runs INSIDE the ros_node-rs rust-base image, called by test/ros_rust.sh
-# after pipeline_scheduler_msgs is built and sourced; cwd = repo root.
-# Everything is written under .ros_ws/ (gitignored). Every process is
-# bounded by `timeout --kill-after`.
-#
-# Parameters of the node (all in config/pipeline_scheduler.param.yaml, no
-# default in code):
-#   pipelines.configs  string[]  config.toml paths; each config's [modules]
-#                                paths are directories holding module.toml,
-#                                relative to that config file; a directory
-#                                listed by several configs is loaded once, the
-#                                same [module].name in two directories is an error
-#   action_log.path    string    JSON Lines action log file (appended)
-#   scheduler.tick_ms  integer   period of the timer that advances deadlines
-# The node runs as /vision/pipeline_scheduler, so its endpoints are
-# /vision/pipeline_scheduler/{run,step_command,step_status,action_log,wiring}
-# and generated topics start with /vision.
 set -uo pipefail
 
 WS=$PWD/.ros_ws
@@ -52,7 +31,6 @@ trap cleanup EXIT
 
 probe() { timeout --kill-after=5 20 python3 "$FIX/probe.py" "$@"; }
 
-# wait_for <seconds> <command...>: poll until the command succeeds.
 wait_for() {
   local end=$((SECONDS + $1)); shift
   until "$@"; do
@@ -63,7 +41,6 @@ wait_for() {
 
 lines_at_least() { [[ -f $1 ]] && (($(wc -l <"$1") >= $2)); }
 
-# params_file <out> <configs (yaml list)> [with_log=1]
 params_file() {
   {
     echo "/**:"
@@ -79,15 +56,12 @@ params_file() {
   } >"$1"
 }
 
-# start_node <params file> <stderr file>: run the node in the background.
 start_node() {
   timeout --kill-after=5 120 "$BIN" --ros-args -r __ns:=$NS --params-file "$1" 2>"$2" &
   node_pid=$!
   pids+=("$node_pid")
 }
 
-# run_to_exit <seconds> <params file> <stderr file>: exit status of a node
-# expected to stop by itself (124 = still running at the limit).
 run_to_exit() {
   timeout --kill-after=5 "$1" "$BIN" --ros-args -r __ns:=$NS --params-file "$2" >/dev/null 2>"$3"
 }
@@ -95,7 +69,6 @@ run_to_exit() {
 rm -rf "$T"
 mkdir -p "$T" "$ROS_NODE_READY_DIR"
 
-# ---- build ----
 if [[ ! -f ros/Cargo.toml ]]; then
   fail "ros/Cargo.toml missing (crate + ROS package pipeline_scheduler)"
   finish
@@ -106,7 +79,6 @@ if ! cargo build --manifest-path ros/Cargo.toml --target-dir "$WS/target" --bin 
 fi
 pass "build ros/ -> pipeline_scheduler"
 
-# ---- repo parameter file and schema ----
 if python3 - <<'EOF'
 import json, sys, yaml
 p = yaml.safe_load(open("config/pipeline_scheduler.param.yaml"))["/**"]["ros__parameters"]
@@ -124,7 +96,6 @@ else
   fail "config/pipeline_scheduler.param.yaml / schema/pipeline_scheduler.schema.json missing or incomplete"
 fi
 
-# ---- missing parameter ----
 params_file "$T/no_log.yaml" "[\"$FIX/chain.toml\"]" 0
 run_to_exit 20 "$T/no_log.yaml" "$T/no_log.err"
 status=$?
@@ -135,7 +106,6 @@ else
   sed 's/^/  | /' "$T/no_log.err" | tail -5
 fi
 
-# ---- invalid config ----
 params_file "$T/broken.yaml" "[\"$FIX/chain.toml\", \"$FIX/broken.toml\"]"
 run_to_exit 20 "$T/broken.yaml" "$T/broken.err"
 status=$?
@@ -151,7 +121,6 @@ if [[ -e $READY ]]; then
   rm -f "$READY"
 fi
 
-# ---- same module name in two directories ----
 params_file "$T/dup.yaml" "[\"$FIX/chain.toml\", \"$FIX/dup.toml\"]"
 run_to_exit 20 "$T/dup.yaml" "$T/dup.err"
 status=$?
@@ -167,8 +136,6 @@ if [[ -e $READY ]]; then
   rm -f "$READY"
 fi
 
-# ---- running node ----
-# chain.toml and slow.toml list the same module directories: loaded once, no error.
 params_file "$T/ok.yaml" "[\"$FIX/chain.toml\", \"$FIX/slow.toml\"]"
 start_node "$T/ok.yaml" "$T/node.err"
 if ! wait_for 30 test -f "$READY"; then
@@ -178,16 +145,12 @@ if ! wait_for 30 test -f "$READY"; then
 fi
 pass "node ready file $READY"
 
-# fake module answers a, b and s2 (never s1); recorder listens to action_log
 timeout --kill-after=5 90 python3 "$FIX/probe.py" fake "$SCHED" a,b,s2 "$T/commands" "$T/fake.ready" &
 pids+=("$!")
 timeout --kill-after=5 90 python3 "$FIX/probe.py" record "$SCHED" "$T/topic_log" "$T/record.ready" &
 pids+=("$!")
-# each probe writes its ready file only once connected to the scheduler
-# (at most 15 s), so no fixed discovery sleep is needed
 wait_for 20 test -f "$T/fake.ready" -a -f "$T/record.ready" || fail "probes did not connect to $SCHED"
 
-# wiring (transient local, published once at start)
 if wiring=$(probe wiring "$SCHED"); then
   if grep -qx "a out $NS/chain/a/out" <<<"$wiring" && grep -qx "b in $NS/chain/a/out" <<<"$wiring" \
      && grep -qx "b out $NS/chain/b/out" <<<"$wiring" && grep -qx "s2 in $NS/slow/s1/out" <<<"$wiring"; then
@@ -199,7 +162,6 @@ else
   fail "no message on $SCHED/wiring (transient local)"
 fi
 
-# unknown pipeline
 out=$(probe run "$SCHED" nope)
 if [[ $out == "accepted=False request_id= reason="*nope* ]]; then
   pass "unknown pipeline: accepted=false, reason names it"
@@ -207,7 +169,6 @@ else
   fail "unknown pipeline: got '$out'"
 fi
 
-# undeclared request param
 out=$(probe run "$SCHED" chain colour=red)
 if [[ $out == "accepted=False request_id= reason="*colour* ]]; then
   pass "undeclared param: accepted=false, reason names the key"
@@ -215,7 +176,6 @@ else
   fail "undeclared param: got '$out'"
 fi
 
-# a -> b
 out=$(probe run "$SCHED" chain level=3)
 rid=$(sed -n 's/^accepted=True request_id=\([^ ]\+\) reason=$/\1/p' <<<"$out")
 if [[ -n $rid ]]; then
@@ -255,7 +215,6 @@ else
   fail "JSON Lines file records for $rid differ"; sed 's/^/  | /' "$T/action_log.jsonl" 2>/dev/null | tail -8
 fi
 
-# timeout: nobody answers s1 (slow.toml timeout_ms = 1000)
 out=$(probe run "$SCHED" slow)
 rid=$(sed -n 's/^accepted=True request_id=\([^ ]\+\) reason=$/\1/p' <<<"$out")
 [[ -n $rid ]] || fail "Run slow: got '$out'"
@@ -283,7 +242,6 @@ if grep -q "^$rid s2" "$T/commands" 2>/dev/null; then
   fail "timeout: s2 was commanded after s1 timed out"
 fi
 
-# shutdown removes the ready file
 kill -INT "$node_pid"
 wait "$node_pid" 2>/dev/null
 if [[ ! -e $READY ]]; then

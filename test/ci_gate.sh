@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# CI gate: a workflow under .github/workflows/ defines job `gate`, triggered on
-# pull_request, merge_group and push to main, whose steps run `just test`.
-# Runs inside the ros:humble container (python3-yaml), cwd = repo root
-# (see `just test-ci`). YAML is parsed, not grepped.
 set -euo pipefail
 
 exec python3 - <<'PY'
@@ -18,7 +14,7 @@ if not files:
     print("FAIL: no workflow file in .github/workflows/")
     sys.exit(1)
 
-gate = None  # (file, workflow, job)
+gate = None
 for f in files:
     with open(f, encoding="utf-8") as fh:
         try:
@@ -39,8 +35,6 @@ if not gate:
 f, wf, job = gate
 ok(f"{f}: job `gate`")
 
-# --- triggers --------------------------------------------------------------
-# YAML 1.1 reads a bare `on` key as boolean True.
 on = wf.get("on", wf.get(True))
 if isinstance(on, str):
     on = {on: None}
@@ -61,7 +55,6 @@ elif not branches or "main" not in branches:
 else:
     ok(f"{f}: on.push.branches includes main")
 
-# --- gate runs `just test` -------------------------------------------------
 def runs_just_test(script):
     for line in str(script).splitlines():
         try:

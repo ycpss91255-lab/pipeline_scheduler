@@ -1,4 +1,3 @@
-# Same [module].name as modules/fake_src, in another directory.
 [module]
 name = "fake_src"
 

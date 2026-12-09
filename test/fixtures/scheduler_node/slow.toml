@@ -1,4 +1,3 @@
-# s1 -> s2; no module answers s1, so the request times out.
 [pipeline]
 name = "slow"
 mode = "on_request"

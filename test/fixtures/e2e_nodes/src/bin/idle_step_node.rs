@@ -1,6 +1,3 @@
-//! A node with the integration package but no command handler: a ONCE
-//! command still gets STARTED, then FAILED "dropped without result".
-
 use std::process::ExitCode;
 
 use pipeline_scheduler_step::ros::StepNode;

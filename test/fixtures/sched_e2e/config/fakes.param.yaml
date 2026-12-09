@@ -1,5 +1,3 @@
-# Layers 1–3 topics are deliberately NOT the wired ones: data reaches b
-# only if the scheduler's Wiring announcement takes effect.
 /e2e/fake_a:
   ros__parameters:
     scheduler:

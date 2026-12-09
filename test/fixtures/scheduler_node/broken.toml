@@ -1,4 +1,3 @@
-# Invalid: b.in is not connected, and the output names an unknown step.
 [pipeline]
 name = "broken"
 mode = "on_request"

@@ -6,7 +6,6 @@ rust-version = "1.85"
 publish = false
 description = "End-to-end fixture (issue #2, 第二刀): the ros_node-rs example node, as is (plain_node) and with the integration package (step_node)."
 
-# Standalone: not part of any Cargo workspace.
 [workspace]
 
 [dependencies]

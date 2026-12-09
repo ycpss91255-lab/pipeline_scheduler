@@ -1,4 +1,3 @@
-# seg_a: layer 4 enabled. Ports in / out (input and output names differ, G8).
 /e2e/step_node:
   ros__parameters:
     scheduler:
@@ -14,7 +13,6 @@
         out: /e2e/seg_a/out
     processing:
       prefix: "processed: "
-# seg_b: layer 4 disabled (started with -r __node:=step_node_off).
 /e2e/step_node_off:
   ros__parameters:
     scheduler:
@@ -30,7 +28,6 @@
         out: /e2e/seg_b/out
     processing:
       prefix: "processed: "
-# seg_c: package without a command handler (idle_step_node).
 /e2e/idle_step_node:
   ros__parameters:
     scheduler:

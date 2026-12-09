@@ -6,7 +6,6 @@ rust-version = "1.85"
 publish = false
 description = "Integration fixture (issue #1): two fake module nodes built with the integration package, directed by the real scheduler node."
 
-# Standalone: not part of any Cargo workspace.
 [workspace]
 
 [dependencies]

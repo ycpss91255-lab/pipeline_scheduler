@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# ROS test environment (issue #2, 第二刀 A): build pipeline_scheduler_msgs
-# with colcon, source it, check its Rust bindings with a consumer crate,
-# then run cargo test of the ROS crates (step/, its own Cargo workspace),
-# the scheduler node test (test/scheduler_node.sh) and the integration
-# test with two fake module nodes (test/scheduler_e2e.sh).
-# Runs INSIDE the ros_node-rs rust-base image (see `just test-ros`),
-# cwd = repo root. Everything is written under .ros_ws/ (gitignored).
-# Extra arguments are passed to `cargo test` of step/.
 set -uo pipefail
 
 PKG=pipeline_scheduler_msgs
@@ -25,7 +17,6 @@ if ((${#missing[@]})); then
   exit 1
 fi
 
-# ROS setup scripts are not nounset-safe.
 set +u
 # shellcheck disable=SC1091
 source /opt/ros/humble/setup.bash
@@ -49,7 +40,6 @@ else
   fail "no Rust bindings for $PKG (share/$PKG/rust/Cargo.toml missing)"
 fi
 
-# Consumer crate: copied so cargo's Cargo.lock does not land in the repo.
 consumer="$WS/msgs_rust_consumer"
 rm -rf "$consumer"
 cp -a test/fixtures/msgs_rust_consumer "$consumer"
@@ -65,7 +55,6 @@ else
   fail "consumer crate using ros_env::$PKG does not build/run"; echo "$out" | tail -40
 fi
 
-# ROS crates (own Cargo workspace, needs the sourced ROS install).
 if [[ -f step/Cargo.toml ]]; then
   if cargo test --manifest-path step/Cargo.toml --target-dir "$WS/target" "$@"; then
     pass "cargo test (step)"
@@ -76,21 +65,18 @@ else
   fail "step/Cargo.toml missing (crate pipeline_scheduler_step)"
 fi
 
-# End-to-end: fixture nodes directed by a fake scheduler.
 if WS=$WS bash test/ros_e2e.sh; then
   pass "end-to-end (test/ros_e2e.sh)"
 else
   fail "end-to-end (test/ros_e2e.sh)"
 fi
 
-# Scheduler node (ros/, issue #1): build and integration test.
 if bash test/scheduler_node.sh; then
   pass "scheduler node (ros/)"
 else
   fail "scheduler node (ros/)"
 fi
 
-# Integration (issue #1): real scheduler node + two fake module nodes.
 if bash test/scheduler_e2e.sh; then
   pass "scheduler integration (test/scheduler_e2e.sh)"
 else

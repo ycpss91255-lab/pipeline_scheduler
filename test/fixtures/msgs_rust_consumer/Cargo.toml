@@ -4,10 +4,7 @@ version = "0.0.0"
 edition = "2021"
 publish = false
 
-# Standalone: not part of any Cargo workspace.
 [workspace]
 
 [dependencies]
-# ros-env exposes every generated interface crate on AMENT_PREFIX_PATH
-# (share/<pkg>/rust) as ros_env::<pkg>.
 ros-env = "0.3"
