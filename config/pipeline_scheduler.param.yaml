@@ -1,14 +1,8 @@
-# Repo default parameters of pipeline_scheduler: every default lives here,
-# not in code. A deployment param file sets the real values.
 /**:
   ros__parameters:
     pipelines:
-      # config.toml files, one pipeline each. Each config's [modules] paths
-      # are directories holding module.toml, relative to that config file.
       configs: ["/config/pipeline.toml"]
     action_log:
-      # JSON Lines action log, one record per line, appended.
       path: /tmp/pipeline_scheduler/action_log.jsonl
     scheduler:
-      # Period (ms) of the timer that advances request and step deadlines.
       tick_ms: 50
