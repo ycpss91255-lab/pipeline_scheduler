@@ -106,6 +106,17 @@ else
   fail "1.3 detail row does not cover DONE (e.g. the skipped items): ${detail_row:-<no detail row>}"
 fi
 
+# StepNode accessors (decision on #2, v0.1.2): chapter 5 names the four
+# read-only accessors a node uses instead of declaring scheduler.* itself.
+ch5=$(section_text '^## 5\.'; section_text '^### 5\.1'; section_text '^### 5\.2'; section_text '^### 5\.3')
+for acc in step scheduler_node wiring_enabled input_buffer; do
+  if grep -qE "(^|[^A-Za-z0-9_])${acc}\\(\\)" <<<"$ch5"; then
+    pass "chapter 5 documents StepNode::$acc()"
+  else
+    fail "chapter 5 does not mention the accessor $acc()"
+  fi
+done
+
 if (( fails > 0 )); then
   echo "contract_doc: $fails check(s) failed"
   exit 1

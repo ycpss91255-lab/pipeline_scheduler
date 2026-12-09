@@ -697,6 +697,8 @@ step.on_continuous(
 
 `StepNode` 要在 node spin 期間一直存在。四個 `scheduler.*` 參數都必須在參數檔給值（程式不寫預設值，D50）；缺少任一個時 `StepNode::new` 回錯，訊息寫出參數名稱，node 啟動失敗。`scheduler.node` 必須是絕對 node 名稱（見 1.5）。`scheduler.input_buffer`（整數）是每個配對輸入 port 最多保留幾個 request_id 的輸入，必須大於 0，否則 `StepNode::new` 回錯並寫出參數名稱。
 
+`StepNode` 宣告並讀取這四個參數，node 不可再宣告它們；node 需要這些值時用唯讀 accessor 取得套件讀到的原值（不做正規化）：`step()`（`scheduler.step`，`&str`）、`scheduler_node()`（`scheduler.node`，`&str`）、`wiring_enabled()`（`scheduler.wiring.enabled`，`bool`）、`input_buffer()`（`scheduler.input_buffer`，`usize`）。
+
 ### 5.2 行為規則
 
 指令（`StepCommand`）：
