@@ -1,5 +1,3 @@
-//! scheduler config.toml parsing (issue #2, 第一刀 3; D11, D12, D14, D44).
-
 use pipeline_scheduler_contract::{Endpoint, Mode, PipelineConfig};
 
 const CONFIG: &str = r#"
@@ -129,7 +127,6 @@ fn unknown_step_mode_is_parse_error() {
 
 #[test]
 fn endpoint_without_dot_is_parse_error() {
-    // Endpoints are "<step>.<port>".
     let res = PipelineConfig::from_toml_str(
         r#"
         [pipeline]
@@ -165,8 +162,6 @@ fn step_without_module_is_parse_error() {
     assert!(res.is_err(), "step.module is required: {res:?}");
 }
 
-// ---- round 4: unknown keys and empty names are rejected ----------------------
-
 const HEADER: &str = "[pipeline]\ntimeout_ms = 1000\nname = \"x\"\nmode = \"realtime\"\n\n[[step]]\nname = \"a\"\nmodule = \"m\"\n";
 
 fn assert_parse_error_mentions(text: &str, key: &str) {
@@ -178,7 +173,6 @@ fn assert_parse_error_mentions(text: &str, key: &str) {
 
 #[test]
 fn unknown_key_in_step_is_rejected() {
-    // Typo: `mod` instead of `module` (module given too, so only the extra key is wrong).
     assert_parse_error_mentions(&format!("{HEADER}mod = \"m2\"\n"), "mod");
 }
 
@@ -267,7 +261,6 @@ fn endpoint_with_empty_step_or_port_is_rejected() {
 
 #[test]
 fn empty_pipeline_name_is_rejected() {
-    // `Run.pipeline` selects by this name, so it must not be empty.
     match PipelineConfig::from_toml_str("[pipeline]\ntimeout_ms = 1000\nname = \"\"\nmode = \"realtime\"\n") {
         Ok(cfg) => panic!("empty [pipeline].name must fail, got {cfg:?}"),
         Err(e) => assert!(e.to_string().contains("[pipeline].name"), "error {e} should name the key"),

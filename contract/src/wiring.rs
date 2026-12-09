@@ -1,40 +1,13 @@
-//! Wiring check: every wire/output/after must resolve, port types must match
-//! exactly, every input must be wired exactly once, and steps must not cycle.
-//!
-//! Conventions (decided in GREEN, see issue #2 review):
-//! - A step name defined twice reports `DuplicateStep`; only the first definition is used.
-//! - A step whose module has no module.toml reports `UnknownModule` once; its ports are
-//!   not checked further (no cascade of port errors).
-//! - An input counts as wired when the wire's `to` end resolves to an existing input
-//!   port, even if the `from` end is bad (that error is reported on its own).
-//! - Unknown steps/ports carry a `Ref` saying where they were referenced.
-//! - Duplicate port names on one side of a module report `DuplicatePort`.
-//! - `wire` and `after` are both ordering edges; each strongly connected component
-//!   with a cycle reports one `Cycle`.
-//! - An `[[input]]` (G1) connects its target input like a wire; wires are checked
-//!   first, so an input also fed by a wire reports `DuplicateInput` once.
-//! - A wire from an `on_request` step into a `realtime` step is an error (G15);
-//!   the other direction is allowed. Reported once per step pair.
-//! - One output port has one topic: all wires from it must carry the same
-//!   `topic` override, or none (`ConflictingTopics`, once per port).
-//! - A step that no `[[output]]` depends on (through wires or `after`) is a
-//!   warning, not an error (G14); see [`check_pipeline`].
-
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use crate::{Endpoint, Mode, ModuleSpec, PipelineConfig, Port};
 
-/// Where a step or port was referenced in config.toml.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ref {
-    /// `[[wire]]` number `index` (0-based, config order).
     Wire { index: usize },
-    /// `[[output]]` with this name.
     Output { name: String },
-    /// The `after` list of this step.
     After { step: String },
-    /// `[[input]]` with this name.
     Input { name: String },
 }
 
@@ -72,7 +45,6 @@ pub enum WiringError {
     ConflictingTopics {
         step: String,
         port: String,
-        /// Distinct topics in config order; `None` is the generated default.
         topics: Vec<Option<String>>,
     },
     #[error("outputs {}.{} and {}.{} both publish on topic {topic:?}", first.step, first.port, second.step, second.port)]
@@ -111,21 +83,18 @@ fn fmt_topics(topics: &[Option<String>]) -> String {
         .join(", ")
 }
 
-/// A finding that does not make the config invalid.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum WiringWarning {
     #[error("step {step:?} is not upstream of any output")]
     UnusedStep { step: String },
 }
 
-/// Result of [`check_pipeline`]: every error and every warning.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PipelineReport {
     pub errors: Vec<WiringError>,
     pub warnings: Vec<WiringWarning>,
 }
 
-/// [`check_wiring`] plus warnings (G14: steps no output depends on).
 pub fn check_pipeline(config: &PipelineConfig, modules: &[ModuleSpec]) -> PipelineReport {
     PipelineReport {
         errors: check_wiring(config, modules).err().unwrap_or_default(),
@@ -133,7 +102,6 @@ pub fn check_pipeline(config: &PipelineConfig, modules: &[ModuleSpec]) -> Pipeli
     }
 }
 
-/// Check `config` against the given module specs; reports every error found.
 pub fn check_wiring(config: &PipelineConfig, modules: &[ModuleSpec]) -> Result<(), Vec<WiringError>> {
     let mut errs = Vec::new();
     check_module_ports(modules, &mut errs);
@@ -177,15 +145,12 @@ impl Direction {
     }
 }
 
-/// The pipeline's steps in config order, each with its module spec
-/// (`None` when the module is unknown).
 struct StepTable<'a> {
     order: Vec<&'a str>,
     spec: HashMap<&'a str, Option<&'a ModuleSpec>>,
 }
 
 impl<'a> StepTable<'a> {
-    /// Index steps; reports `DuplicateStep` and `UnknownModule`.
     fn build(config: &'a PipelineConfig, modules: &'a [ModuleSpec], errs: &mut Vec<WiringError>) -> Self {
         let module_by_name: HashMap<&str, &ModuleSpec> =
             modules.iter().map(|m| (m.name.as_str(), m)).collect();
@@ -212,16 +177,12 @@ impl<'a> StepTable<'a> {
         self.spec.contains_key(step)
     }
 
-    /// Known steps (with a known module), in config order.
     fn with_spec(&self) -> impl Iterator<Item = (&'a str, &'a ModuleSpec)> + '_ {
         self.order
             .iter()
             .filter_map(|name| self.spec[name].map(|spec| (*name, spec)))
     }
 
-    /// Resolve `ep` to a port on the given side. Pushes `UnknownStep` or
-    /// `Unknown{Input,Output}Port`; a step with an unknown module resolves to
-    /// `None` silently (already reported as `UnknownModule`).
     fn resolve(&self, ep: &Endpoint, dir: Direction, at: Ref, errs: &mut Vec<WiringError>) -> Option<&'a Port> {
         let Some(spec) = self.spec.get(ep.step.as_str()) else {
             errs.push(WiringError::UnknownStep { step: ep.step.clone(), at });
@@ -235,7 +196,6 @@ impl<'a> StepTable<'a> {
     }
 }
 
-/// Check each wire's ends and types; returns the set of wired `(step, input port)`.
 fn check_wires<'c>(
     config: &'c PipelineConfig,
     steps: &StepTable,
@@ -268,7 +228,6 @@ fn check_wires<'c>(
     wired
 }
 
-/// Check each `[[input]]`'s target and type; adds the targets to `wired`.
 fn check_inputs<'c>(
     config: &'c PipelineConfig,
     steps: &StepTable,
@@ -298,7 +257,6 @@ fn check_inputs<'c>(
     }
 }
 
-/// All wires from one output port must agree on its topic.
 fn check_topics(config: &PipelineConfig, errs: &mut Vec<WiringError>) {
     let mut ports: Vec<(&Endpoint, Vec<Option<String>>)> = Vec::new();
     for wire in &config.wires {
@@ -322,7 +280,6 @@ fn check_topics(config: &PipelineConfig, errs: &mut Vec<WiringError>) {
     }
 }
 
-/// G15: no wire from an `on_request` step into a `realtime` step.
 fn check_modes(config: &PipelineConfig, errs: &mut Vec<WiringError>) {
     let mut mode: HashMap<&str, Mode> = HashMap::new();
     for step in &config.steps {
@@ -343,8 +300,6 @@ fn check_modes(config: &PipelineConfig, errs: &mut Vec<WiringError>) {
     }
 }
 
-/// G14: steps (config order, each once) that no `[[output]]` depends on via
-/// wires or `after`.
 fn unused_steps(config: &PipelineConfig) -> Vec<WiringWarning> {
     let mut pred: HashMap<&str, Vec<&str>> = HashMap::new();
     for w in &config.wires {
@@ -392,7 +347,6 @@ fn check_after(config: &PipelineConfig, steps: &StepTable, errs: &mut Vec<Wiring
     }
 }
 
-/// Each module's input names, and output names, must be unique (one error per name).
 fn check_module_ports(modules: &[ModuleSpec], errs: &mut Vec<WiringError>) {
     for module in modules {
         for ports in [&module.inputs, &module.outputs] {
@@ -423,9 +377,6 @@ fn check_unconnected_inputs(steps: &StepTable, wired: &HashSet<(&str, &str)>, er
     }
 }
 
-/// One `Cycle` per strongly connected component that contains a cycle, steps in
-/// config order. Edges: wire from-step -> to-step and `after` dep -> step,
-/// between known steps only. Quadratic in the number of steps, which is small.
 fn find_cycles(config: &PipelineConfig, steps: &StepTable) -> Vec<WiringError> {
     let mut succ: HashMap<&str, HashSet<&str>> = HashMap::new();
     let edges = config
@@ -439,7 +390,6 @@ fn find_cycles(config: &PipelineConfig, steps: &StepTable) -> Vec<WiringError> {
         }
     }
 
-    // Steps reachable from `start` by one or more edges.
     let reach = |start: &str| -> HashSet<&str> {
         let mut seen = HashSet::new();
         let mut stack: Vec<&str> = succ.get(start).into_iter().flatten().copied().collect();

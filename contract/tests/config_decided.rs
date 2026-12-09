@@ -1,6 +1,3 @@
-//! config.toml parsing for the #2 decisions (2026-12-08): G5 timeouts,
-//! G13 `[modules] paths`, G1 `[[input]]`, G2 `[[wire]] topic`, G16 message types.
-
 use pipeline_scheduler_contract::{Endpoint, ParseError, PipelineConfig};
 
 fn ep(step: &str, port: &str) -> Endpoint {
@@ -57,8 +54,6 @@ fn assert_parse_error_mentions(text: &str, needle: &str) {
     }
 }
 
-// ---- G5: timeouts --------------------------------------------------------------
-
 #[test]
 fn pipeline_timeout_ms_is_parsed() {
     assert_eq!(parse(BASE).timeout_ms, 3000);
@@ -80,7 +75,6 @@ fn step_timeout_ms_is_optional() {
 
 #[test]
 fn zero_pipeline_timeout_ms_is_rejected() {
-    // 0 is not a timeout (same rule as the core); Run.deadline_ms = 0 means "use this".
     let text = BASE.replace("timeout_ms = 3000\n", "timeout_ms = 0\n");
     assert_ne!(text, BASE, "fixture replace must hit");
     assert_parse_error_mentions(&text, "timeout_ms");
@@ -93,8 +87,6 @@ fn zero_step_timeout_ms_is_rejected() {
     assert_parse_error_mentions(&text, "timeout_ms");
 }
 
-// ---- G13: [modules] paths --------------------------------------------------------
-
 #[test]
 fn modules_paths_are_parsed() {
     assert_eq!(
@@ -105,7 +97,6 @@ fn modules_paths_are_parsed() {
 
 #[test]
 fn modules_table_is_optional() {
-    // The crate API takes parsed ModuleSpecs, so a config without [modules] still parses.
     let text = BASE.replace("[modules]\npaths = [\"modules/camera\", \"modules/seg\"]\n", "");
     assert_ne!(text, BASE, "fixture replace must hit");
     assert!(parse(&text).module_paths.is_empty());
@@ -116,8 +107,6 @@ fn unknown_key_in_modules_table_is_rejected() {
     let text = BASE.replace("[modules]\n", "[modules]\nroot = \"x\"\n");
     assert_parse_error_mentions(&text, "root");
 }
-
-// ---- G1: [[input]] -----------------------------------------------------------------
 
 #[test]
 fn external_inputs_are_parsed() {
@@ -163,7 +152,6 @@ fn unknown_key_in_input_is_rejected() {
 
 #[test]
 fn input_type_must_be_pkg_msg_type() {
-    // G16 applies to every message type in config.toml too.
     for ty in ["demo_msgs/Prompt", "demo_msgs/srv/Prompt", "demo_msgs/msg/"] {
         let text = BASE.replace("type = \"demo_msgs/msg/Prompt\"", &format!("type = \"{ty}\""));
         match PipelineConfig::from_toml_str(&text) {
@@ -175,8 +163,6 @@ fn input_type_must_be_pkg_msg_type() {
         }
     }
 }
-
-// ---- G2: [[wire]] topic --------------------------------------------------------------
 
 #[test]
 fn wire_topic_is_optional() {

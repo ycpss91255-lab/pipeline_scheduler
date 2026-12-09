@@ -1,16 +1,9 @@
-//! Every ```toml example in doc/contract.md must be valid, and at least one
-//! complete example (a config.toml plus the module.toml files it uses) must pass
-//! check_wiring (issue #2 驗收: doc/contract.md 涵蓋四項並有範例).
-//!
-//! Convention: deliberately wrong examples use another fence language, e.g.
-//! ```toml-invalid — they are skipped here.
-
 use pipeline_scheduler_contract::{check_wiring, ModuleSpec, PipelineConfig};
 
 const DOC: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../doc/contract.md");
 
 struct Block {
-    line: usize, // 1-based line of the opening fence
+    line: usize,
     text: String,
 }
 
@@ -18,10 +11,9 @@ fn doc() -> String {
     std::fs::read_to_string(DOC).unwrap_or_else(|e| panic!("cannot read {DOC}: {e}"))
 }
 
-/// Fenced blocks whose info string is exactly `toml`.
 fn toml_blocks(doc: &str) -> Vec<Block> {
     let mut blocks = Vec::new();
-    let mut current: Option<(bool, Block)> = None; // (is_toml, block)
+    let mut current: Option<(bool, Block)> = None;
     for (i, line) in doc.lines().enumerate() {
         let trimmed = line.trim_start();
         match current.take() {
