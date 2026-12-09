@@ -1,16 +1,6 @@
-//! StepNode read-only accessors (decision on #2, v0.1.2; ROS layer, run by
-//! `just test-ros`). StepNode declares and reads the `scheduler.*`
-//! parameters, so the node cannot declare them a second time; it reads the
-//! values through `step()`, `scheduler_node()`, `wiring_enabled()` and
-//! `input_buffer()` instead. The values are the ones the package uses, and
-//! the node needs neither its own declaration nor undeclared parameters.
-
 use pipeline_scheduler_step::ros::StepNode;
 use rclrs::{Context, CreateBasicExecutor, Executor, InitOptions, Node};
 
-/// A node with the given `-p` parameters (no communication needed). The
-/// node does not declare anything itself and does not allow undeclared
-/// parameters.
 fn node_with(name: &str, params: &[&str]) -> (Executor, Node) {
     let mut args = vec!["accessors".to_string(), "--ros-args".to_string()];
     for p in params {

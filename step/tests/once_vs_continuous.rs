@@ -1,18 +1,3 @@
-//! A ONCE still waiting for its inputs when CONTINUOUS or STOP arrives
-//! (issue #2, lead decision), pure logic with a fake clock.
-//!
-//! - CONTINUOUS: every ONCE still waiting for inputs ends FAILED, detail
-//!   "step switched to continuous" ([`SWITCHED_TO_CONTINUOUS`]), in arrival
-//!   order, before CONTINUOUS reports STARTED. Their inputs no longer run
-//!   them and they never expire later. A ONCE that already has its inputs
-//!   (the node is running it) is not touched.
-//! - STOP does not cancel a waiting ONCE (STOP during ONCE is ignored): it
-//!   keeps waiting and runs when its inputs arrive.
-//!
-//! The ROS layer does, on CONTINUOUS: `InputBuffer::cancel_waiting()`, then
-//! `Dispatcher::finish(id, Failed(SWITCHED_TO_CONTINUOUS))` for each, then
-//! `Dispatcher::on_command`.
-
 use std::time::Duration;
 
 use pipeline_scheduler_step::command::{
@@ -46,14 +31,12 @@ fn buffer() -> InputBuffer<String> {
     b
 }
 
-/// A ONCE for `id` at `now` through both parts, as the ROS layer does.
 fn once(d: &mut Dispatcher, b: &mut InputBuffer<String>, id: &str, now: Duration) -> Pairing<String> {
     let h = d.on_command(cmd(id, ONCE), now);
     assert!(matches!(h.action, Action::RunOnce { .. }), "{:?}", h.action);
     b.on_once(id, 1000, now)
 }
 
-/// CONTINUOUS for `id` at `now`, as the ROS layer does: the statuses to publish.
 fn continuous(d: &mut Dispatcher, b: &mut InputBuffer<String>, id: &str, now: Duration) -> Vec<Status> {
     let mut statuses: Vec<Status> = b
         .cancel_waiting()

@@ -1,18 +1,10 @@
-//! Parameter names (values come from the parameter file; no defaults in
-//! code, D50) and the scheduler's endpoint names (doc/contract.md 1.5).
-
 use std::fmt;
 
-/// The node's step name (`[[step]].name`).
 pub const PARAM_STEP: &str = "scheduler.step";
-/// Whether wiring layer 4 is applied (bool).
 pub const PARAM_WIRING_ENABLED: &str = "scheduler.wiring.enabled";
-/// Full name of the scheduler node, e.g. `/vision/pipeline_scheduler`.
 pub const PARAM_SCHEDULER_NODE: &str = "scheduler.node";
-/// How many request_ids each paired input port keeps (integer, > 0).
 pub const PARAM_INPUT_BUFFER: &str = "scheduler.input_buffer";
 
-/// Absolute topic names of the scheduler's endpoints.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SchedulerTopics {
     pub step_command: String,
@@ -20,7 +12,6 @@ pub struct SchedulerTopics {
     pub wiring: String,
 }
 
-/// `scheduler.node` is not an absolute node name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SchedulerNodeError(pub String);
 
@@ -36,7 +27,6 @@ impl fmt::Display for SchedulerNodeError {
 
 impl std::error::Error for SchedulerNodeError {}
 
-/// The scheduler's private endpoints `<node>/{step_command,step_status,wiring}`.
 pub fn scheduler_topics(node: &str) -> Result<SchedulerTopics, SchedulerNodeError> {
     let valid = node
         .strip_prefix('/')

@@ -1,17 +1,11 @@
-//! Wiring layer 4 (doc/contract.md 4, G9): merge `Wiring` announcements
-//! over the topics of layers 1–3. Only entries for the node's own step and
-//! for ports it has count; each announcement is the full table.
-
 use std::collections::BTreeMap;
 
-/// Direction of a port.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Direction {
     Input,
     Output,
 }
 
-/// One `WiringEntry`, ROS-free.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     pub step: String,
@@ -19,14 +13,12 @@ pub struct Entry {
     pub topic: String,
 }
 
-/// Topic of every port, by port name.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PortTopics {
     pub inputs: BTreeMap<String, String>,
     pub outputs: BTreeMap<String, String>,
 }
 
-/// A port whose topic changed: rebuild its publisher / subscriber.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change {
     pub direction: Direction,
@@ -34,7 +26,6 @@ pub struct Change {
     pub topic: String,
 }
 
-/// Port topics of one step: layers 1–3 plus the last announcement.
 #[derive(Debug, Clone)]
 pub struct WiringState {
     step: String,
@@ -44,8 +35,6 @@ pub struct WiringState {
 }
 
 impl WiringState {
-    /// `step` = `scheduler.step`, `enabled` = `scheduler.wiring.enabled`,
-    /// `base` = the topics of layers 1–3.
     pub fn new(step: &str, enabled: bool, base: PortTopics) -> Self {
         Self {
             step: step.to_string(),
@@ -55,21 +44,16 @@ impl WiringState {
         }
     }
 
-    /// Current topic of every port.
     pub fn topics(&self) -> &PortTopics {
         &self.current
     }
 
-    /// Apply a full wiring table; returns the ports whose topic changed
-    /// (inputs, then outputs, by port name). Ignored when disabled.
     pub fn apply(&mut self, table: &[Entry]) -> Vec<Change> {
         if !self.enabled {
             return Vec::new();
         }
         let mut target = self.base.clone();
         for entry in table.iter().filter(|e| e.step == self.step) {
-            // Port names are unique across inputs and outputs (G8), so an
-            // entry names at most one port.
             for side in [&mut target.inputs, &mut target.outputs] {
                 if let Some(topic) = side.get_mut(&entry.port) {
                     topic.clone_from(&entry.topic);

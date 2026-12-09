@@ -1,11 +1,3 @@
-//! Wiring layer 4 without ROS (issue #2, 第二刀; doc/contract.md 4, G9):
-//! the node applies only the entries for its own step, over the topics of
-//! layers 1–3; every announcement is the full table and replaces the last
-//! one, so a port it no longer mentions goes back to layers 1–3; with
-//! `scheduler.wiring.enabled = false` announcements are ignored. `apply`
-//! returns the ports whose topic changed (the publishers / subscribers to
-//! rebuild).
-
 use std::collections::BTreeMap;
 
 use pipeline_scheduler_step::wiring::{Change, Direction, Entry, PortTopics, WiringState};
@@ -33,7 +25,6 @@ fn ch(direction: Direction, port: &str, topic: &str) -> Change {
     }
 }
 
-/// seg_a instance of the contract 4 example: layers 1–3 result.
 fn base() -> PortTopics {
     PortTopics {
         inputs: map(&[("frame", "/cam1/image"), ("prompt", "~/input/prompt")]),
@@ -41,7 +32,6 @@ fn base() -> PortTopics {
     }
 }
 
-/// Full table of the contract 4 example.
 fn example_table() -> Vec<Entry> {
     vec![
         e("src", "frame", "/vision/vision_v1/src/frame"),
@@ -117,7 +107,6 @@ fn ports_the_node_does_not_have_are_not_added() {
 fn port_left_out_of_a_new_table_goes_back_to_layers_1_to_3() {
     let mut w = WiringState::new("seg_a", true, base());
     w.apply(&example_table());
-    // New full table: only frame is wired now.
     let changes = w.apply(&[e("seg_a", "frame", "/vision/vision_v1/src/frame")]);
     assert_eq!(
         w.topics(),

@@ -1,10 +1,3 @@
-//! DONE with a detail (decision 2026-12-08; doc/contract.md 1.3, 5.1): a
-//! module that skips some items still reports DONE and lists the skipped
-//! items in `StepStatus.detail`. `StepRequest::done_with(detail)` (ROS
-//! layer) ends a ONCE that way; here the ROS-free layers it goes through:
-//! `StepRun::done_with` and `Dispatcher::finish` with `Outcome::DoneWith`.
-//! An empty detail is the same as plain DONE (detail empty).
-
 use std::time::Duration;
 
 use pipeline_scheduler_step::command::{Command, Dispatcher, Outcome};
