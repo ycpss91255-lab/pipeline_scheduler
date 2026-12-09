@@ -128,7 +128,7 @@ def main(argv):
         elif argv[0] == "run":
             return run(node, argv[1], argv[2], argv[3:])
         else:
-            print(__doc__, file=sys.stderr)
+            print("usage: probe.py fake|record|wiring|run <sched> ...", file=sys.stderr)
             return 2
     finally:
         node.destroy_node()
