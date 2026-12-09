@@ -1,4 +1,3 @@
-//! Fan-out and join (D34, D40): src -> {seg_a, seg_b} -> cmp.
 mod common;
 
 use common::*;
@@ -7,8 +6,8 @@ use pipeline_scheduler_core::{Outcome, StepState};
 fn harness() -> Harness {
     Harness::new(fork_pipeline())
         .script("src", Some(10))
-        .script("seg_a", Some(10)) // DONE at 20
-        .script("seg_b", Some(50)) // DONE at 60
+        .script("seg_a", Some(10))
+        .script("seg_b", Some(50))
         .script("cmp", Some(5))
         .script("depth", Some(5))
 }
@@ -28,7 +27,7 @@ fn src_done_commands_both_branches() {
 fn join_waits_for_all_predecessors() {
     let mut h = harness();
     h.send(run(&["2d"], 0));
-    h.advance_to(30); // seg_a DONE at 20, seg_b still running
+    h.advance_to(30);
     assert!(h
         .log("r1")
         .contains(&rec("r1", "seg_a", StepState::Done, 10)));
@@ -45,7 +44,6 @@ fn join_commands_exactly_once() {
     h.send(run(&["2d"], 0));
     h.advance_to(60);
     assert_eq!(h.command_count("r1", "cmp"), 1);
-    // a duplicate DONE from a predecessor must not re-command the join step
     h.send(status("r1", "seg_b", StepState::Done));
     h.send(status("r1", "seg_a", StepState::Done));
     h.advance_to(1000);

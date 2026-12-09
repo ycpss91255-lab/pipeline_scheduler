@@ -1,11 +1,9 @@
-//! Request deadline (D30).
 mod common;
 
 use common::*;
 use pipeline_scheduler_core::{Outcome, StepState};
 
 fn harness() -> Harness {
-    // a DONE at 10; b answers STARTED but its DONE only arrives at 1500 (too late)
     Harness::new(chain_pipeline()).script("a", Some(10)).script("b", Some(1490))
 }
 
@@ -49,10 +47,10 @@ fn deadline_counts_from_request_arrival() {
 fn late_done_after_timeout_is_ignored() {
     let mut h = harness();
     h.send(run(&[], 1000));
-    h.advance_to(1200); // past the deadline
+    h.advance_to(1200);
     let n_actions = h.actions.len();
 
-    let out = h.advance_to(3000); // b's DONE arrives at 1500
+    let out = h.advance_to(3000);
     assert!(out.is_empty(), "late DONE must not produce actions: {out:?}");
     assert_eq!(h.actions.len(), n_actions);
     assert_eq!(h.finished("r1"), vec![Outcome::TimedOut]);
@@ -60,7 +58,6 @@ fn late_done_after_timeout_is_ignored() {
 
 #[test]
 fn zero_deadline_uses_pipeline_timeout() {
-    // decision (c)/(g): deadline_ms = 0 means `[pipeline] timeout_ms`; no request hangs forever
     let p = pipeline_scheduler_core::Pipeline::new(P, 300).step("a", &[]).step("b", &["a"]);
     let mut h = Harness::new(p).script("a", Some(10)).script("b", None);
     h.advance_to(50);
@@ -83,8 +80,6 @@ fn explicit_deadline_overrides_pipeline_timeout() {
 
 #[test]
 fn request_timeout_logs_running_timeout_and_never_commanded_skipped() {
-    // decision (b), fork: src DONE at 10; seg_a DONE at 20; seg_b and depth still running;
-    // cmp never commanded
     let mut h = Harness::new(fork_pipeline())
         .script("src", Some(10))
         .script("seg_a", Some(10))

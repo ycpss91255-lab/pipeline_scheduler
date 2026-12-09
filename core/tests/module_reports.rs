@@ -1,4 +1,3 @@
-//! Module-reported FAILED / TIMEOUT / SKIPPED edge cases.
 mod common;
 
 use common::*;
@@ -30,7 +29,7 @@ fn finished_failed() -> Action {
 #[test]
 fn failed_before_started_counts_from_command() {
     let mut s = scheduler(chain_pipeline());
-    s.handle(run(&[], 0), 100); // a commanded at 100
+    s.handle(run(&[], 0), 100);
     let out = s.handle(failed("r1", "a", "no device"), 130);
     assert_eq!(
         out,
@@ -47,7 +46,7 @@ fn failed_before_started_on_later_step_counts_from_its_command() {
     let mut s = scheduler(chain_pipeline());
     s.handle(run(&[], 0), 0);
     s.handle(status("r1", "a", StepState::Started), 0);
-    s.handle(status("r1", "a", StepState::Done), 10); // b commanded at 10
+    s.handle(status("r1", "a", StepState::Done), 10);
     let out = s.handle(failed("r1", "b", "crash"), 70);
     assert_eq!(out, vec![log_action("b", StepState::Failed, 60, "crash"), finished_failed()]);
 }
@@ -56,7 +55,7 @@ fn failed_before_started_on_later_step_counts_from_its_command() {
 fn failed_for_never_commanded_step_is_ignored() {
     let mut s = scheduler(chain_pipeline());
     s.handle(run(&[], 0), 0);
-    let out = s.handle(failed("r1", "b", "not my turn"), 5); // b is still waiting
+    let out = s.handle(failed("r1", "b", "not my turn"), 5);
     assert!(out.is_empty(), "{out:?}");
 
     s.handle(status("r1", "a", StepState::Done), 10);
@@ -81,7 +80,6 @@ fn module_timeout_fails_the_request() {
             finished_failed(),
         ]
     );
-    // downstream never commanded; later statuses ignored
     assert!(s.handle(status("r1", "a", StepState::Done), 310).is_empty());
     assert!(s.handle(status("r1", "b", StepState::Done), 320).is_empty());
 }
@@ -118,14 +116,11 @@ fn module_skipped_is_ignored() {
     s.handle(status("r1", "a", StepState::Started), 0);
     let out = s.handle(module_status("r1", "a", StepState::Skipped, "nothing to do"), 5);
     assert!(out.is_empty(), "{out:?}");
-    // a is still running and finishes normally, timed from its STARTED
     let out = s.handle(status("r1", "a", StepState::Done), 30);
     assert!(out.contains(&Action::Log(rec("r1", "a", StepState::Done, 30))), "{out:?}");
     assert!(out.iter().any(|a| matches!(a, Action::Command { step, .. } if step == "b")));
 }
 
-// Decision 2026-12-08: a module that skips some items reports DONE and lists
-// them in detail; the action log keeps that detail on the DONE record.
 #[test]
 fn done_with_detail_keeps_the_detail_in_the_log() {
     let mut s = scheduler(chain_pipeline());

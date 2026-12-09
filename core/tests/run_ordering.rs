@@ -1,4 +1,3 @@
-//! Action order on Run, and a deadline that has already passed on arrival.
 mod common;
 
 use common::*;
@@ -7,7 +6,7 @@ use pipeline_scheduler_core::{Action, Mode, StepState};
 #[test]
 fn accepted_then_skipped_logs_then_commands() {
     let mut s = scheduler(fork_pipeline());
-    let out = s.handle(run(&["3d"], 0), 0); // seg_b, cmp skipped
+    let out = s.handle(run(&["3d"], 0), 0);
     assert_eq!(out[0], Action::Accepted { request_id: "r1".into() }, "{out:?}");
 
     let skipped: Vec<usize> = out
@@ -30,7 +29,6 @@ fn accepted_then_skipped_logs_then_commands() {
 
 #[test]
 fn zero_deadline_is_not_an_immediate_timeout() {
-    // deadline_ms = 0 now means "pipeline default", not "already expired"
     let mut s = scheduler(chain_pipeline());
     let out = s.handle(run(&[], 0), 500);
     assert_eq!(

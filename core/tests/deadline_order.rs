@@ -1,6 +1,3 @@
-//! The deadline is checked before an event is applied (D30), the clock may
-//! go backwards without panicking, and TIMEOUT durations are pinned.
-//! These drive the scheduler directly, with no Ticks in between.
 mod common;
 
 use common::*;
@@ -34,7 +31,6 @@ fn done_arriving_after_deadline_without_tick_times_out() {
     s.handle(run(&[], 1000), 0);
     s.handle(status("r1", "a", StepState::Started), 0);
 
-    // no Tick between 0 and 1200: the late DONE itself must trigger the deadline
     let out = s.handle(status("r1", "a", StepState::Done), 1200);
     assert!(!has_command(&out), "b must not be commanded after the deadline: {out:?}");
     assert!(
@@ -97,7 +93,6 @@ fn clock_going_backwards_before_deadline_does_not_panic() {
     s.handle(status("r1", "a", StepState::Started), 500);
     let out = s.handle(pipeline_scheduler_core::Event::Tick, 0);
     assert!(finished(&out, "r1").is_empty(), "{out:?}");
-    // timing out with a step whose STARTED is "in the future" must not panic either
     let out = s.handle(pipeline_scheduler_core::Event::Tick, 1500);
     assert_eq!(finished(&out, "r1"), vec![Outcome::TimedOut]);
 }
@@ -106,7 +101,6 @@ fn clock_going_backwards_before_deadline_does_not_panic() {
 fn timeout_running_vs_never_commanded() {
     let mut s = scheduler(chain_pipeline());
     s.handle(run(&[], 1000), 0);
-    // a is commanded at 0 but only reports STARTED at 100
     s.handle(status("r1", "a", StepState::Started), 100);
     let out = s.handle(pipeline_scheduler_core::Event::Tick, 1000);
     let l = logs(&out);
