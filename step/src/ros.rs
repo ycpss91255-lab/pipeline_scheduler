@@ -114,6 +114,9 @@ pub struct StepNode {
 struct Shared {
     node: Node,
     step: String,
+    scheduler_node: String,
+    wiring_enabled: bool,
+    input_buffer: usize,
     status_pub: Publisher<StepStatus>,
     dispatcher: Mutex<Dispatcher>,
     handler: Mutex<Option<Handler>>,
@@ -152,7 +155,8 @@ impl StepNode {
         let buffer_param = mandatory::<i64>(node, PARAM_INPUT_BUFFER)?;
         let step = step_param.get().to_string();
         let enabled = enabled_param.get();
-        let topics = scheduler_topics(&sched_param.get())?;
+        let scheduler_node = sched_param.get().to_string();
+        let topics = scheduler_topics(&scheduler_node)?;
         let capacity = usize::try_from(buffer_param.get()).unwrap_or(0);
         let inputs = InputBuffer::new(capacity).map_err(|e| StepError(e.to_string()))?;
 
@@ -161,6 +165,9 @@ impl StepNode {
         let shared = Arc::new(Shared {
             node: Arc::clone(node),
             step: step.clone(),
+            scheduler_node,
+            wiring_enabled: enabled,
+            input_buffer: capacity,
             status_pub,
             dispatcher: Mutex::new(Dispatcher::new(&step)),
             handler: Mutex::new(None),
@@ -212,6 +219,18 @@ impl StepNode {
     /// The node's step name (`scheduler.step`).
     pub fn step(&self) -> &str {
         &self.shared.step
+    }
+
+    pub fn scheduler_node(&self) -> &str {
+        &self.shared.scheduler_node
+    }
+
+    pub fn wiring_enabled(&self) -> bool {
+        self.shared.wiring_enabled
+    }
+
+    pub fn input_buffer(&self) -> usize {
+        self.shared.input_buffer
     }
 
     /// Input port `port` that the package does not pair: a ONCE does not
