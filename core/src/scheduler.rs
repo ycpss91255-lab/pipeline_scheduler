@@ -144,7 +144,7 @@ impl Scheduler {
         let Some((_, since)) = self
             .continuous
             .iter_mut()
-            .find(|(step, _)| *step == st.step && st.request_id == format!("continuous-{step}"))
+            .find(|(step, _)| *step == st.step && st.request_id.strip_prefix("continuous-") == Some(step))
         else {
             return;
         };
@@ -314,22 +314,22 @@ impl Scheduler {
     fn time_out(&mut self, id: String, now: u64, out: &mut Vec<Action>) {
         let req = &self.requests[&id];
         for s in &self.pipelines[req.pipeline].steps {
-            match req.phases.get(&s.name).copied().unwrap_or(Phase::Skipped) {
-                Phase::Running { commanded_at, since, .. } => {
+            match req.phases.get(&s.name).copied() {
+                Some(Phase::Running { commanded_at, since, .. }) => {
                     let from = match req.step_deadline(s) {
                         Some(d) if now >= d => commanded_at,
                         _ => since,
                     };
                     out.push(Action::log(&id, &s.name, StepState::Timeout, now.saturating_sub(from)));
                 }
-                Phase::Waiting => out.push(Action::log_detail(
+                Some(Phase::Waiting) => out.push(Action::log_detail(
                     &id,
                     &s.name,
                     StepState::Skipped,
                     0,
                     "request timed out".to_string(),
                 )),
-                Phase::Done | Phase::Skipped => {}
+                Some(Phase::Done | Phase::Skipped) | None => {}
             }
         }
         self.finish(id, Outcome::TimedOut, out);
