@@ -183,13 +183,24 @@ impl Scheduler {
         self.accepted += 1;
         let id = format!("r{}", self.accepted);
         out.push(Action::Accepted { request_id: id.clone() });
+        let branch = match pipeline.selected_branch(&req.params) {
+            Ok(branch) => branch,
+            Err(reason) => {
+                for s in pipeline.steps.iter().filter(|s| !s.opts.realtime) {
+                    out.push(Action::log_detail(&id, &s.name, StepState::Skipped, 0, reason.clone()));
+                }
+                out.push(Action::Finished { request_id: id, outcome: Outcome::Failed });
+                return;
+            }
+        };
         let deadline_ms = if req.deadline_ms == 0 { pipeline.timeout_ms } else { req.deadline_ms };
+        let phases = Self::initial_phases(pipeline, &id, &needed, branch, out);
         let request = Request {
             seq: self.accepted,
             pipeline: pi,
             deadline_at: now.saturating_add(deadline_ms),
             params: req.params,
-            phases: Self::initial_phases(pipeline, &id, &needed, out),
+            phases,
         };
         self.requests.insert(id.clone(), request);
         self.advance(&id, now, out);
@@ -199,11 +210,16 @@ impl Scheduler {
         pipeline: &Pipeline,
         id: &str,
         needed: &BTreeSet<String>,
+        branch: Option<&str>,
         out: &mut Vec<Action>,
     ) -> HashMap<String, Phase> {
         let mut phases = HashMap::new();
         for s in pipeline.steps.iter().filter(|s| !s.opts.realtime) {
-            let phase = if needed.contains(&s.name) {
+            let selected = match (branch, s.opts.branch.as_deref()) {
+                (Some(chosen), Some(own)) => chosen == own,
+                _ => true,
+            };
+            let phase = if needed.contains(&s.name) && selected {
                 Phase::Waiting
             } else {
                 out.push(Action::log(id, &s.name, StepState::Skipped, 0));
