@@ -35,6 +35,8 @@ pub struct StepStatusMsg {
 pub fn mode_code(mode: Mode) -> u8 {
     match mode {
         Mode::Once => MODE_ONCE,
+        Mode::Continuous => 2,
+        Mode::Stop => 3,
     }
 }
 

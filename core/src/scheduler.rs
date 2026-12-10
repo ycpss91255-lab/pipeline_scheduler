@@ -58,6 +58,7 @@ pub struct Scheduler {
     pipelines: Vec<Pipeline>,
     requests: HashMap<String, Request>,
     accepted: u64,
+    continuous: Vec<(String, u64)>,
 }
 
 impl Scheduler {
@@ -94,6 +95,7 @@ impl Scheduler {
             pipelines,
             requests: HashMap::new(),
             accepted: 0,
+            continuous: Vec::new(),
         })
     }
 
@@ -111,8 +113,52 @@ impl Scheduler {
             Event::Run(req) => self.on_run(req, now_ms, &mut out),
             Event::Status(st) => self.on_status(st, now_ms, &mut out),
             Event::Tick => {}
+            Event::Startup => self.on_startup(now_ms, &mut out),
+            Event::Shutdown => self.on_shutdown(&mut out),
         }
         out
+    }
+
+    fn on_startup(&mut self, now: u64, out: &mut Vec<Action>) {
+        for s in self.pipelines.iter().flat_map(|p| &p.steps).filter(|s| s.opts.realtime) {
+            self.continuous.push((s.name.clone(), now));
+            out.push(Self::lifecycle(&s.name, Mode::Continuous));
+        }
+    }
+
+    fn on_shutdown(&self, out: &mut Vec<Action>) {
+        out.extend(self.continuous.iter().map(|(step, _)| Self::lifecycle(step, Mode::Stop)));
+    }
+
+    fn lifecycle(step: &str, mode: Mode) -> Action {
+        Action::Command {
+            request_id: format!("continuous-{step}"),
+            step: step.to_string(),
+            mode,
+            params: Vec::new(),
+            timeout_ms: 0,
+        }
+    }
+
+    fn on_continuous_status(&mut self, st: StepStatus, now: u64, out: &mut Vec<Action>) {
+        let Some((_, since)) = self
+            .continuous
+            .iter_mut()
+            .find(|(step, _)| *step == st.step && st.request_id == format!("continuous-{step}"))
+        else {
+            return;
+        };
+        match st.state {
+            StepState::Started => {
+                *since = now;
+                out.push(Action::log(&st.request_id, &st.step, StepState::Started, 0));
+            }
+            StepState::Done => {
+                let elapsed = now.saturating_sub(*since);
+                out.push(Action::log_detail(&st.request_id, &st.step, StepState::Done, elapsed, st.detail));
+            }
+            StepState::Failed | StepState::Timeout | StepState::Skipped => {}
+        }
     }
 
     fn on_run(&mut self, req: RunRequest, now: u64, out: &mut Vec<Action>) {
@@ -156,7 +202,7 @@ impl Scheduler {
         out: &mut Vec<Action>,
     ) -> HashMap<String, Phase> {
         let mut phases = HashMap::new();
-        for s in &pipeline.steps {
+        for s in pipeline.steps.iter().filter(|s| !s.opts.realtime) {
             let phase = if needed.contains(&s.name) {
                 Phase::Waiting
             } else {
@@ -169,6 +215,10 @@ impl Scheduler {
     }
 
     fn on_status(&mut self, st: StepStatus, now: u64, out: &mut Vec<Action>) {
+        if !self.requests.contains_key(&st.request_id) {
+            self.on_continuous_status(st, now, out);
+            return;
+        }
         let Some(phase) = self
             .requests
             .get_mut(&st.request_id)
@@ -205,7 +255,7 @@ impl Scheduler {
         let pipeline = &self.pipelines[req.pipeline];
         let downstream = pipeline.downstream(step);
         for s in &pipeline.steps {
-            if req.phases[&s.name] != Phase::Waiting {
+            if req.phases.get(&s.name) != Some(&Phase::Waiting) {
                 continue;
             }
             let detail = if downstream.contains(&s.name) {
@@ -223,7 +273,7 @@ impl Scheduler {
         };
         let time_left = req.deadline_at.saturating_sub(now);
         for s in &self.pipelines[req.pipeline].steps {
-            if req.phases[&s.name] == Phase::Waiting && req.deps_settled(s) {
+            if req.phases.get(&s.name) == Some(&Phase::Waiting) && req.deps_settled(s) {
                 let timeout_ms = s.opts.timeout_ms.map_or(time_left, |t| t.min(time_left));
                 req.phases.insert(
                     s.name.clone(),
@@ -264,7 +314,7 @@ impl Scheduler {
     fn time_out(&mut self, id: String, now: u64, out: &mut Vec<Action>) {
         let req = &self.requests[&id];
         for s in &self.pipelines[req.pipeline].steps {
-            match req.phases[&s.name] {
+            match req.phases.get(&s.name).copied().unwrap_or(Phase::Skipped) {
                 Phase::Running { commanded_at, since, .. } => {
                     let from = match req.step_deadline(s) {
                         Some(d) if now >= d => commanded_at,
