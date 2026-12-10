@@ -1,6 +1,8 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Once,
+    Continuous,
+    Stop,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +51,8 @@ pub enum Event {
     Run(RunRequest),
     Status(StepStatus),
     Tick,
+    Startup,
+    Shutdown,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

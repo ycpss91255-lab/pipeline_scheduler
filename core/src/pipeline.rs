@@ -5,6 +5,7 @@ use std::fmt;
 pub struct StepOpts {
     pub(crate) timeout_ms: Option<u64>,
     pub(crate) accepts: Vec<String>,
+    pub(crate) realtime: bool,
 }
 
 impl StepOpts {
@@ -19,6 +20,11 @@ impl StepOpts {
 
     pub fn accepts(mut self, keys: &[&str]) -> Self {
         self.accepts.extend(keys.iter().map(|k| k.to_string()));
+        self
+    }
+
+    pub fn realtime(mut self) -> Self {
+        self.realtime = true;
         self
     }
 }
