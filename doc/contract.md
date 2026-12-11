@@ -322,6 +322,7 @@ type = "demo_msgs/msg/Frame"
 - 分支步驟依賴另一個分支的步驟（經由 wire 或 after）是錯誤；依賴同一分支或沒寫 `branch` 的步驟可以。
 - realtime 步驟（自己寫的或沿用 `pipeline.mode`）寫了 `branch` 是錯誤：realtime 步驟不屬於任何請求。
 - 執行時：取 `Run.params` 中 `select_by` 的值，沒帶就用 `default_branch`；沒寫 `branch` 的步驟一律執行，`branch` 不符的步驟標 SKIPPED（同 D29）；值不屬於任何分支時不指揮任何步驟，所有步驟標 SKIPPED，請求以 FAILED 結束。`select_by` 的 key 視同已宣告的請求參數。
+- 執行時：`Run.outputs` 指定的 output 若由寫了 `branch` 的步驟產生，而該 `branch` 不是選到的分支，就拒絕請求（`accepted=false`），reason 寫出該 output 與選到的分支；不屬任何分支的 output 照常執行。值不屬於任何分支時先依上一條處理，不適用本條。
 
 接線檢查規則（`check_wiring`；`check_pipeline` 另外回傳警告）：
 
