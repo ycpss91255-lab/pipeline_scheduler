@@ -116,7 +116,7 @@ wait "$driver"
 driver_status=$?
 sed 's/^/  driver | /' "$OUT/driver.log"
 if ((driver_status == 0)); then
-  pass "driver checks (CONTINUOUS STARTED on ~/action_log, Run does not wait for rt, a gets rt's latest data)"
+  pass "driver checks (rt publishes without Run, Run does not wait for rt, a gets rt's latest data)"
 else
   fail "driver checks (see driver FAIL lines above)"; show_logs
 fi

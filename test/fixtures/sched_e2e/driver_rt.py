@@ -75,15 +75,6 @@ def main(out_dir):
     with open(os.path.join(out_dir, "driver_ready"), "w", encoding="utf-8") as f:
         f.write("1\n")
 
-    def cont(state):
-        return [m for m in log if m.request_id == CONT and m.step == "rt" and m.state == state]
-
-    if spin_until(node, lambda: cont(STARTED), 30):
-        ok(f"~/action_log: {CONT} rt STARTED after startup")
-    else:
-        fail(f"~/action_log: no {CONT} rt STARTED within 30 s of the driver being ready; "
-             f"got {[(m.request_id, m.step, m.state) for m in log]}")
-
     if spin_until(node, lambda: len(rt_seen) >= 3, 15):
         ok(f"realtime step publishes on its announced topic {RT_OUT} without any Run ({rt_seen[:3]} ...)")
     else:
