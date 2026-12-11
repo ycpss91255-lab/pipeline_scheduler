@@ -31,7 +31,9 @@ test-ci:
       {{ros_image}} bash test/ci_gate.sh
 
 test-ros *args:
-    docker run --rm -u "$(id -u):$(id -g)" -v "{{ws}}:/work" -w /work \
+    net="ps-test-ros-$$" && docker network create "$net" >/dev/null && \
+    trap 'docker network rm "$net" >/dev/null' EXIT && \
+    docker run --rm --network "$net" -u "$(id -u):$(id -g)" -v "{{ws}}:/work" -w /work \
       -e HOME=/tmp -e ROS_LOG_DIR=/tmp/ros_log \
       -e CARGO_HOME=/work/.ros_ws/cargo-home \
       {{ros_rust_image}} bash test/ros_rust.sh {{args}}
