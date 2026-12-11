@@ -103,6 +103,12 @@ for acc in step scheduler_node wiring_enabled input_buffer; do
   fi
 done
 
+if grep -qE "$(word_re skipped_inputs)" <<<"$ch5"; then
+  pass "chapter 5 documents skipped_inputs (ONCE does not wait for those ports)"
+else
+  fail "chapter 5 does not mention skipped_inputs (ONCE does not wait for those ports, input() returns None)"
+fi
+
 if (( fails > 0 )); then
   echo "contract_doc: $fails check(s) failed"
   exit 1
