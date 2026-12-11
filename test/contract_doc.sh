@@ -87,6 +87,13 @@ else
   fail "1.3 detail row does not cover DONE (e.g. the skipped items): ${detail_row:-<no detail row>}"
 fi
 
+skipped_row=$(section_text '^### 1\.2' | grep -E '^\| *`skipped_inputs` *\| *`string\[\]` *\|')
+if [[ -n $skipped_row ]]; then
+  pass "1.2 table has skipped_inputs (string[])"
+else
+  fail "1.2 StepCommand table has no \`skipped_inputs\` | \`string[]\` row"
+fi
+
 ch5=$(section_text '^## 5\.'; section_text '^### 5\.1'; section_text '^### 5\.2'; section_text '^### 5\.3')
 for acc in step scheduler_node wiring_enabled input_buffer; do
   if grep -qE "(^|[^A-Za-z0-9_])${acc}\\(\\)" <<<"$ch5"; then

@@ -72,6 +72,7 @@ ros2 service call /pipeline_scheduler/run pipeline_scheduler_msgs/srv/Run \
 | `mode` | `uint8` | `ONCE=1`：跑一次；`CONTINUOUS=2`：持續跑；`STOP=3`：停止；`0`＝未設定（無效訊息） |
 | `params` | `diagnostic_msgs/KeyValue[]` | `Run.params` 原樣轉送。模組只讀自己 `[request_params]` 宣告的 key |
 | `timeout_ms` | `uint32` | 這一步允許的時間（毫秒）＝ min(該步 `timeout_ms`（有寫時）, 請求剩餘時間＝期限 − 送出當下)，由排程器在送出指令時計算；排程器送出的值一定大於 0（到期限時請求先判逾時，不再送指令），超過 `uint32` 上限時取上限。`ONCE` 等待輸入配對最多這麼久（見 5.3）；`0`＝不等待（輸入已到齊就執行，否則立即 `FAILED`）。`CONTINUOUS`／`STOP` 不使用 |
+| `skipped_inputs` | `string[]` | 這次不會送達的輸入 port（分支匯合時，未被選到的分支步驟所接的輸入）；模組不等這些 port，直接用其餘輸入執行。空陣列＝所有輸入都會送達 |
 
 ```text
 # msg/StepCommand.msg
@@ -85,6 +86,7 @@ string step
 uint8 mode
 diagnostic_msgs/KeyValue[] params
 uint32 timeout_ms
+string[] skipped_inputs
 ```
 
 範例：
@@ -95,6 +97,7 @@ step: seg_a
 mode: 1   # ONCE
 params: [{key: storage_level, value: "2"}]
 timeout_ms: 1000
+skipped_inputs: []
 ```
 
 ### 1.3 `msg/StepStatus` — 模組回報，也是 action log 的來源（D44 第 3 點）

@@ -127,6 +127,7 @@ expect_consts msg/StepCommand uint8 ONCE CONTINUOUS STOP
 expect_field msg/StepCommand all params \
   "diagnostic_msgs/KeyValue[]" "diagnostic_msgs/msg/KeyValue[]"
 expect_field msg/StepCommand all timeout_ms uint32
+expect_field msg/StepCommand all skipped_inputs "string[]"
 expect_not_provisional msg/StepCommand.msg
 
 expect_field srv/Run req pipeline string
@@ -138,6 +139,13 @@ expect_not_provisional srv/Run.srv
 expect_field srv/Run res request_id string
 expect_field srv/Run res accepted bool
 expect_field srv/Run res reason string
+
+pkg_version=$(sed -n 's:.*<version>\(.*\)</version>.*:\1:p' "$PKG/package.xml" | head -1)
+if [[ $pkg_version == 0.2.0 ]]; then
+  pass "$PKG version $pkg_version"
+else
+  fail "$PKG version must be 0.2.0, got: ${pkg_version:-<none>}"
+fi
 
 if (( fails > 0 )); then
   echo "msgs_humble: $fails check(s) failed"
