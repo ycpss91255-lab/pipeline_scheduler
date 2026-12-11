@@ -33,6 +33,15 @@ impl Request {
             .all(|d| self.phases.get(d).is_none_or(|p| p.is_settled()))
     }
 
+    fn skipped_inputs(&self, step: &StepDef) -> Vec<String> {
+        step.opts
+            .inputs
+            .iter()
+            .filter(|(_, from)| self.phases.get(from) == Some(&Phase::Skipped))
+            .map(|(port, _)| port.clone())
+            .collect()
+    }
+
     fn is_complete(&self) -> bool {
         self.phases.values().all(|p| p.is_settled())
     }
@@ -137,6 +146,7 @@ impl Scheduler {
             mode,
             params: Vec::new(),
             timeout_ms: 0,
+            skipped_inputs: Vec::new(),
         }
     }
 
@@ -307,6 +317,7 @@ impl Scheduler {
                     mode: Mode::Once,
                     params: req.params.clone(),
                     timeout_ms,
+                    skipped_inputs: req.skipped_inputs(s),
                 });
             }
         }

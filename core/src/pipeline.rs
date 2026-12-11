@@ -7,6 +7,7 @@ pub struct StepOpts {
     pub(crate) accepts: Vec<String>,
     pub(crate) realtime: bool,
     pub(crate) branch: Option<String>,
+    pub(crate) inputs: Vec<(String, String)>,
 }
 
 impl StepOpts {
@@ -31,6 +32,11 @@ impl StepOpts {
 
     pub fn branch(mut self, value: &str) -> Self {
         self.branch = Some(value.to_string());
+        self
+    }
+
+    pub fn input(mut self, port: &str, from_step: &str) -> Self {
+        self.inputs.push((port.to_string(), from_step.to_string()));
         self
     }
 }

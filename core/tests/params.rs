@@ -37,6 +37,7 @@ fn no_params_means_empty_params() {
         mode: Mode::Once,
         params: vec![],
         timeout_ms: 1000,
+        skipped_inputs: vec![],
     }));
 }
 
