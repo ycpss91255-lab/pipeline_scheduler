@@ -32,7 +32,7 @@ test-ci:
 
 test-ros *args:
     net="ps-test-ros-$$" && docker network create "$net" >/dev/null && \
-    trap 'docker network rm "$net" >/dev/null' EXIT && \
+    trap 'docker network rm "$net" >/dev/null' EXIT && trap 'exit 130' INT TERM && \
     docker run --rm --network "$net" -u "$(id -u):$(id -g)" -v "{{ws}}:/work" -w /work \
       -e HOME=/tmp -e ROS_LOG_DIR=/tmp/ros_log \
       -e CARGO_HOME=/work/.ros_ws/cargo-home \
