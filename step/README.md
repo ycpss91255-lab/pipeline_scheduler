@@ -53,12 +53,12 @@ port 都經由 `StepNode` 建立，參數是 port 名稱、第 1–3 層的 topi
 
 ## 單次執行（ONCE）
 
-`on_command(handler)`：收到指令時套件先回報 `STARTED`，配對與外部輸入都到齊後呼叫 `handler`；在 `StepCommand.timeout_ms` 內沒到齊就回報 `FAILED`，列出缺的 port，不呼叫 `handler`。
+`on_command(handler)`：收到指令時套件先回報 `STARTED`，配對與外部輸入都到齊後呼叫 `handler`；在 `StepCommand.timeout_ms` 內沒到齊就回報 `FAILED`，列出缺的 port，不呼叫 `handler`。`StepCommand.skipped_inputs` 列出的 port 這次不等（名稱不是本步驟的 port 時忽略；全部略過時立即執行）。
 
 `StepRequest` 提供：
 
 - `request_id()`、`params()`（`Run.params` 原樣）
-- `input::<T>(port)`：這個請求的輸入（外部輸入是最新一則），型別為 `Arc<T>`，不複製；port 不是配對或外部輸入，或型別不符時回 `None`
+- `input::<T>(port)`：這個請求的輸入（外部輸入是最新一則），型別為 `Arc<T>`，不複製；port 不是配對或外部輸入、型別不符，或列在 `skipped_inputs` 時回 `None`
 - 結束方式（擇一，可以晚點再呼叫）：`done()`、`done_with(detail)`（部分項目跳過、其餘照常輸出時仍回報 `DONE`，detail 列出跳過的項目；空字串等同 `done()`）、`failed(reason)`、`timeout(reason)`
 - 沒有呼叫任何結束方式就丟棄時，套件回報 `FAILED`，detail `dropped without result`
 
