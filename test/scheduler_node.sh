@@ -57,7 +57,7 @@ params_file() {
 }
 
 start_node() {
-  timeout --kill-after=5 120 "$BIN" --ros-args -r __ns:=$NS --params-file "$1" 2>"$2" &
+  timeout --foreground --kill-after=5 120 "$BIN" --ros-args -r __ns:=$NS --params-file "$1" 2>"$2" &
   node_pid=$!
   pids+=("$node_pid")
 }

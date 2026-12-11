@@ -103,6 +103,38 @@ for acc in step scheduler_node wiring_enabled input_buffer; do
   fi
 done
 
+ch3=$(section_text '^## 3\.')
+for key in select_by default_branch branch; do
+  if grep -qE "^\| *[^|]*\| *\`${key}\` *\|" <<<"$ch3"; then
+    pass "chapter 3 table has key $key"
+  else
+    fail "chapter 3 table has no row for key \`$key\`"
+  fi
+done
+prose3=$(grep -vE '^\|' <<<"$ch3")
+rule_check() {
+  local name=$1; shift
+  local lines=$prose3 re
+  for re in "$@"; do
+    lines=$(grep -E -- "$re" <<<"$lines")
+  done
+  if [[ -n $lines ]]; then
+    pass "chapter 3 states rule: $name"
+  else
+    fail "chapter 3 does not state rule: $name (one prose line matching: $*)"
+  fi
+}
+rule_check "default_branch check" 'default_branch'
+rule_check "default_branch without select_by is an error" \
+  '`default_branch`' '`select_by`' '沒寫|未寫|沒有|省略|缺少' '錯誤'
+rule_check "branch without select_by is an error" \
+  '`branch`' '`select_by`' '沒寫|未寫|沒有|省略|缺少' '錯誤'
+rule_check "empty select_by/default_branch/branch is an error" \
+  '`select_by`' '`default_branch`' '`branch`' '空字串|不可為空|不可是空'
+rule_check "branch step depending on another branch is an error" \
+  '分支' '依賴' 'wire' 'after' '另一|其他|不同' '錯誤'
+rule_check "realtime step with branch is an error" \
+  'realtime' '`branch`' '錯誤'
 if grep -qE "$(word_re skipped_inputs)" <<<"$ch5"; then
   pass "chapter 5 documents skipped_inputs (ONCE does not wait for those ports)"
 else

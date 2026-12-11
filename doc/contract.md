@@ -284,12 +284,15 @@ type = "demo_msgs/msg/Frame"
 | `[pipeline]` | `name` | 是 | pipeline 名稱，`Run.pipeline` 用它 |
 | | `mode` | 是 | `realtime`（持續跑）或 `on_request`（按請求觸發）；步驟的預設值（D11、D12） |
 | | `timeout_ms` | 是 | 請求的預設時限（毫秒，必須大於 0）；`Run.deadline_ms = 0` 時使用。程式裡沒有預設值，缺少或為 0 就是設定錯誤 |
+| | `select_by` | 否 | 依請求選分支時要看的 `Run.params` key（D17） |
+| | `default_branch` | 寫了 `select_by` 時必填 | `Run.params` 沒帶 `select_by` 的 key 時使用的分支 |
 | `[modules]` | `paths` | 否 | `module.toml` 所在路徑的陣列；整個 `[modules]` 可省略 |
 | `[[step]]` | `name` | 是 | 步驟名稱；`StepCommand.step`／`StepStatus.step`／`WiringEntry.step` 與 node 參數 `scheduler.step` 用它 |
 | | `module` | 是 | 對應某份 `module.toml` 的 `[module].name` |
 | | `mode` | 否 | 覆寫 `pipeline.mode`（D12）；省略時等於 `pipeline.mode` |
 | | `after` | 否 | 額外的先後順序（不帶資料的依賴），值為步驟名稱陣列 |
 | | `timeout_ms` | 否 | 這一步的時限（毫秒，有寫就必須大於 0）；由排程器判定逾時 |
+| | `branch` | 否 | 這一步所屬的分支值；省略時不屬於任何分支，每個請求都執行 |
 | `[[input]]` | `name` | 是 | pipeline 外部輸入的名稱（例：範例影像、相機） |
 | | `topic` | 是 | 外部 topic，絕對名稱 |
 | | `type` | 是 | 訊息型別 `<pkg>/msg/<Type>` |
@@ -313,6 +316,16 @@ type = "demo_msgs/msg/Frame"
 - `mode` 只能是 `realtime` 或 `on_request`。
 - endpoint 寫成 `<步驟>.<port>`，在第一個 `.` 切開，兩邊都不可為空。
 
+分支選擇（D17；`PipelineConfig::from_toml_str` 一併檢查）：
+
+- `select_by`、`default_branch`、`branch` 有寫時都不可為空字串。
+- 寫了 `select_by` 就必須寫 `default_branch`，且 `default_branch` 至少要等於一個步驟的 `branch`。
+- 沒寫 `select_by` 卻寫了 `default_branch` 是錯誤。
+- 沒寫 `select_by` 卻有步驟寫了 `branch` 是錯誤。
+- 分支步驟依賴另一個分支的步驟（經由 wire 或 after）是錯誤；依賴同一分支或沒寫 `branch` 的步驟可以。
+- realtime 步驟（自己寫的或沿用 `pipeline.mode`）寫了 `branch` 是錯誤：realtime 步驟不屬於任何請求。
+- 執行時：取 `Run.params` 中 `select_by` 的值，沒帶就用 `default_branch`；沒寫 `branch` 的步驟一律執行，`branch` 不符的步驟標 SKIPPED（同 D29）；值不屬於任何分支時不指揮任何步驟，所有步驟標 SKIPPED，請求以 FAILED 結束。`select_by` 的 key 視同已宣告的請求參數。
+
 接線檢查規則（`check_wiring`；`check_pipeline` 另外回傳警告）：
 
 1. 型別相符：`wire.from` 的輸出型別 ＝ `wire.to` 的輸入型別；`[[input]].type` ＝ 它接的輸入型別（字串完全相同）。
@@ -333,7 +346,7 @@ topic 唯一檢查（`check_topics(config, ns)`；預設 topic 含排程器 ns�
 2. 輸出 port 的 topic 不可等於任何 `[[input]]` 的 topic。
 3. 同一個 port 被 wire 與 `[[output]]` 同時取用，只算一個 topic，不算撞名。
 
-請求參數檢查（`check_request_params(config, modules, keys)`）：每個 key 都必須由這條 pipeline 的步驟用到的某個模組在 `[request_params]` 宣告；一次回報所有未宣告的 key。排程器據此對 `Run` 回 `accepted=false`。
+請求參數檢查（`check_request_params(config, modules, keys)`）：每個 key 都必須由這條 pipeline 的步驟用到的某個模組在 `[request_params]` 宣告，或是 `select_by` 的 key；一次回報所有未宣告的 key。排程器據此對 `Run` 回 `accepted=false`。
 
 ### 3.1 完整範例（可通過檢查）
 
