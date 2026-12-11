@@ -180,10 +180,22 @@ impl Scheduler {
             });
             return;
         }
+        let selected = pipeline.selected_branch(&req.params);
+        if let Ok(Some(branch)) = selected {
+            if let Some(output) = pipeline.output_outside_branch(&req.outputs, branch) {
+                out.push(Action::Rejected {
+                    reason: format!(
+                        "output '{output}' is not in selected branch '{branch}' of pipeline '{}'",
+                        pipeline.name
+                    ),
+                });
+                return;
+            }
+        }
         self.accepted += 1;
         let id = format!("r{}", self.accepted);
         out.push(Action::Accepted { request_id: id.clone() });
-        let branch = match pipeline.selected_branch(&req.params) {
+        let branch = match selected {
             Ok(branch) => branch,
             Err(reason) => {
                 for s in pipeline.steps.iter().filter(|s| !s.opts.realtime) {

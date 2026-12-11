@@ -249,6 +249,16 @@ impl Pipeline {
         })
     }
 
+    pub(crate) fn output_outside_branch<'a>(&self, outputs: &'a [String], branch: &str) -> Option<&'a str> {
+        outputs.iter().map(String::as_str).find(|o| {
+            self.outputs
+                .get(*o)
+                .and_then(|step| self.step_def(step))
+                .and_then(|s| s.opts.branch.as_deref())
+                .is_some_and(|own| own != branch)
+        })
+    }
+
     pub(crate) fn selected_branch<'a>(&'a self, params: &'a [(String, String)]) -> Result<Option<&'a str>, String> {
         let Some((key, default)) = &self.select_by else {
             return Ok(None);
