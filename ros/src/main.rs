@@ -10,7 +10,7 @@ use pipeline_scheduler::rclrs::*;
 use pipeline_scheduler_app::{
     run_response, state_from_code, step_command, step_status, LogLine, RequestPipelines, Stamp,
 };
-use pipeline_scheduler_contract::wiring_table;
+use pipeline_scheduler_contract::{wiring_table, Mode};
 use pipeline_scheduler_core::{Action, Event, LogRecord, RunRequest, Scheduler, StepStatus};
 use ros_env::diagnostic_msgs::msg::KeyValue;
 use ros_env::pipeline_scheduler_msgs::msg::{
@@ -250,7 +250,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .iter()
         .flat_map(|c| c.steps.iter().map(|s| (s.name.clone(), c.name.clone())))
         .collect();
-    let steps = step_pipelines.len();
+    let realtime = loaded.configs.iter().flat_map(|c| &c.steps).any(|s| s.mode == Mode::Realtime);
+    let steps = if realtime { step_pipelines.len() } else { 0 };
 
     let state = Arc::new(Mutex::new(State {
         scheduler: loaded.scheduler,
