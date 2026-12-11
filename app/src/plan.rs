@@ -7,6 +7,7 @@ pub struct PipelinePlan {
     pub timeout_ms: u64,
     pub steps: Vec<StepPlan>,
     pub outputs: Vec<(String, String)>,
+    pub select_by: Option<(String, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,6 +17,7 @@ pub struct StepPlan {
     pub timeout_ms: Option<u64>,
     pub accepts: Vec<String>,
     pub realtime: bool,
+    pub branch: Option<String>,
 }
 
 impl PipelinePlan {
@@ -47,6 +49,7 @@ impl PipelinePlan {
                     timeout_ms: step.timeout_ms.map(u64::from),
                     accepts,
                     realtime: step.mode == Mode::Realtime,
+                    branch: step.branch.clone(),
                 }
             })
             .collect();
@@ -56,11 +59,15 @@ impl PipelinePlan {
             timeout_ms: u64::from(config.timeout_ms),
             steps,
             outputs,
+            select_by: config.select_by.clone().zip(config.default_branch.clone()),
         }
     }
 
     pub fn to_pipeline(&self) -> Pipeline {
         let mut pipeline = Pipeline::new(&self.name, self.timeout_ms);
+        if let Some((key, default_branch)) = &self.select_by {
+            pipeline = pipeline.select_by(key, default_branch);
+        }
         for step in &self.steps {
             let deps: Vec<&str> = step.deps.iter().map(String::as_str).collect();
             let accepts: Vec<&str> = step.accepts.iter().map(String::as_str).collect();
@@ -70,6 +77,9 @@ impl PipelinePlan {
             }
             if step.realtime {
                 opts = opts.realtime();
+            }
+            if let Some(branch) = &step.branch {
+                opts = opts.branch(branch);
             }
             pipeline = pipeline.step_with(&step.name, &deps, opts);
         }

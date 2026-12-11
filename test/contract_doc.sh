@@ -87,6 +87,13 @@ else
   fail "1.3 detail row does not cover DONE (e.g. the skipped items): ${detail_row:-<no detail row>}"
 fi
 
+skipped_row=$(section_text '^### 1\.2' | grep -E '^\| *`skipped_inputs` *\| *`string\[\]` *\|')
+if [[ -n $skipped_row ]]; then
+  pass "1.2 table has skipped_inputs (string[])"
+else
+  fail "1.2 StepCommand table has no \`skipped_inputs\` | \`string[]\` row"
+fi
+
 ch5=$(section_text '^## 5\.'; section_text '^### 5\.1'; section_text '^### 5\.2'; section_text '^### 5\.3')
 for acc in step scheduler_node wiring_enabled input_buffer; do
   if grep -qE "(^|[^A-Za-z0-9_])${acc}\\(\\)" <<<"$ch5"; then
@@ -95,6 +102,39 @@ for acc in step scheduler_node wiring_enabled input_buffer; do
     fail "chapter 5 does not mention the accessor $acc()"
   fi
 done
+
+ch3=$(section_text '^## 3\.')
+for key in select_by default_branch branch; do
+  if grep -qE "^\| *[^|]*\| *\`${key}\` *\|" <<<"$ch3"; then
+    pass "chapter 3 table has key $key"
+  else
+    fail "chapter 3 table has no row for key \`$key\`"
+  fi
+done
+prose3=$(grep -vE '^\|' <<<"$ch3")
+rule_check() {
+  local name=$1; shift
+  local lines=$prose3 re
+  for re in "$@"; do
+    lines=$(grep -E -- "$re" <<<"$lines")
+  done
+  if [[ -n $lines ]]; then
+    pass "chapter 3 states rule: $name"
+  else
+    fail "chapter 3 does not state rule: $name (one prose line matching: $*)"
+  fi
+}
+rule_check "default_branch check" 'default_branch'
+rule_check "default_branch without select_by is an error" \
+  '`default_branch`' '`select_by`' '沒寫|未寫|沒有|省略|缺少' '錯誤'
+rule_check "branch without select_by is an error" \
+  '`branch`' '`select_by`' '沒寫|未寫|沒有|省略|缺少' '錯誤'
+rule_check "empty select_by/default_branch/branch is an error" \
+  '`select_by`' '`default_branch`' '`branch`' '空字串|不可為空|不可是空'
+rule_check "branch step depending on another branch is an error" \
+  '分支' '依賴' 'wire' 'after' '另一|其他|不同' '錯誤'
+rule_check "realtime step with branch is an error" \
+  'realtime' '`branch`' '錯誤'
 
 if (( fails > 0 )); then
   echo "contract_doc: $fails check(s) failed"
