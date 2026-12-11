@@ -195,11 +195,13 @@ impl Scheduler {
             Ok(branch) => pipeline.skipped_steps(&needed, *branch),
             Err(_) => BTreeSet::new(),
         };
-        if let Ok(branch) = &selected {
+        if let Ok(Some(branch)) = selected {
             if let Some(output) = pipeline.output_always_skipped(&req.outputs, &skipped) {
-                let because = branch.map_or(String::new(), |b| format!(" when branch '{b}' is selected"));
                 out.push(Action::Rejected {
-                    reason: format!("output '{output}' is always skipped{because} in pipeline '{}'", pipeline.name),
+                    reason: format!(
+                        "output '{output}' is always skipped when branch '{branch}' is selected in pipeline '{}'",
+                        pipeline.name
+                    ),
                 });
                 return;
             }
