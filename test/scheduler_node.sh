@@ -138,6 +138,7 @@ fi
 
 params_file "$T/ok.yaml" "[\"$FIX/chain.toml\", \"$FIX/slow.toml\"]"
 start_node "$T/ok.yaml" "$T/node.err"
+node_started=$SECONDS
 if ! wait_for 30 test -f "$READY"; then
   fail "node not ready within 30 s ($READY)"
   sed 's/^/  | /' "$T/node.err" | tail -10
@@ -240,6 +241,14 @@ else
 fi
 if grep -q "^$rid s2" "$T/commands" 2>/dev/null; then
   fail "timeout: s2 was commanded after s1 timed out"
+fi
+
+until ((SECONDS - node_started >= 7)); do sleep 0.2; done
+if grep -q "sending CONTINUOUS anyway" "$T/node.err"; then
+  fail "no realtime step: scheduler still waited for step publishers and warned"
+  grep "sending CONTINUOUS anyway" "$T/node.err" | sed 's/^/  | /'
+else
+  pass "no realtime step: no startup wait warning after 7 s"
 fi
 
 kill -INT "$node_pid"
