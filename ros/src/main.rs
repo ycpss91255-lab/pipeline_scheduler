@@ -147,23 +147,27 @@ impl State {
     fn on_tick(&mut self) {
         let now = self.now_ms();
         if !self.started {
-            let matched = self.node.count_publishers(&self.status_topic).unwrap_or(0);
-            if matched < self.steps && now < STARTUP_MATCH_WAIT_MS {
-                return;
-            }
-            if matched < self.steps {
-                log_warn!(
-                    &self.logger,
-                    "{}: {matched} of {} step publisher(s) found after {STARTUP_MATCH_WAIT_MS} ms; sending CONTINUOUS anyway",
-                    self.status_topic,
-                    self.steps
-                );
-            }
-            self.started = true;
-            let actions = self.scheduler.handle(Event::Startup, now);
-            self.apply(&actions);
+            self.try_startup(now);
         }
         let actions = self.scheduler.handle(Event::Tick, now);
+        self.apply(&actions);
+    }
+
+    fn try_startup(&mut self, now: u64) {
+        let matched = self.node.count_publishers(&self.status_topic).unwrap_or(0);
+        if matched < self.steps {
+            if now < STARTUP_MATCH_WAIT_MS {
+                return;
+            }
+            log_warn!(
+                &self.logger,
+                "{}: {matched} of {} step publisher(s) found after {STARTUP_MATCH_WAIT_MS} ms; sending CONTINUOUS anyway",
+                self.status_topic,
+                self.steps
+            );
+        }
+        self.started = true;
+        let actions = self.scheduler.handle(Event::Startup, now);
         self.apply(&actions);
     }
 }
