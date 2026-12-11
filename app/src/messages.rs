@@ -15,6 +15,7 @@ pub struct StepCommandMsg {
     pub mode: u8,
     pub params: Vec<(String, String)>,
     pub timeout_ms: u32,
+    pub skipped_inputs: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,12 +45,13 @@ pub fn mode_code(mode: Mode) -> u8 {
 
 pub fn step_command(action: &Action) -> Option<StepCommandMsg> {
     match action {
-        Action::Command { request_id, step, mode, params, timeout_ms } => Some(StepCommandMsg {
+        Action::Command { request_id, step, mode, params, timeout_ms, skipped_inputs } => Some(StepCommandMsg {
             request_id: request_id.clone(),
             step: step.clone(),
             mode: mode_code(*mode),
             params: params.clone(),
             timeout_ms: u32::try_from(*timeout_ms).unwrap_or(u32::MAX),
+            skipped_inputs: skipped_inputs.clone(),
         }),
         _ => None,
     }

@@ -7,6 +7,7 @@ pub struct StepOpts {
     pub(crate) accepts: Vec<String>,
     pub(crate) realtime: bool,
     pub(crate) branch: Option<String>,
+    pub(crate) inputs: Vec<(String, String)>,
 }
 
 impl StepOpts {
@@ -31,6 +32,11 @@ impl StepOpts {
 
     pub fn branch(mut self, value: &str) -> Self {
         self.branch = Some(value.to_string());
+        self
+    }
+
+    pub fn input(mut self, port: &str, from_step: &str) -> Self {
+        self.inputs.push((port.to_string(), from_step.to_string()));
         self
     }
 }
@@ -257,6 +263,51 @@ impl Pipeline {
                 .and_then(|s| s.opts.branch.as_deref())
                 .is_some_and(|own| own != branch)
         })
+    }
+
+    pub(crate) fn skipped_steps(&self, needed: &BTreeSet<String>, branch: Option<&str>) -> BTreeSet<String> {
+        let mut skipped: BTreeSet<String> = self
+            .steps
+            .iter()
+            .filter(|s| !s.opts.realtime)
+            .filter(|s| {
+                let selected = match (branch, s.opts.branch.as_deref()) {
+                    (Some(chosen), Some(own)) => chosen == own,
+                    _ => true,
+                };
+                !needed.contains(&s.name) || !selected
+            })
+            .map(|s| s.name.clone())
+            .collect();
+        loop {
+            let newly: Vec<String> = self
+                .steps
+                .iter()
+                .filter(|s| !s.opts.realtime && !skipped.contains(&s.name))
+                .filter(|s| !s.deps.is_empty() && s.deps.iter().all(|d| skipped.contains(d)))
+                .map(|s| s.name.clone())
+                .collect();
+            if newly.is_empty() {
+                return skipped;
+            }
+            skipped.extend(newly);
+        }
+    }
+
+    pub(crate) fn output_always_skipped<'a>(
+        &self,
+        outputs: &'a [String],
+        skipped: &BTreeSet<String>,
+    ) -> Option<&'a str> {
+        outputs
+            .iter()
+            .map(String::as_str)
+            .find(|o| {
+                self.outputs
+                    .get(*o)
+                    .and_then(|step| self.step_def(step))
+                    .is_some_and(|s| s.opts.branch.is_none() && skipped.contains(&s.name))
+            })
     }
 
     pub(crate) fn selected_branch<'a>(&'a self, params: &'a [(String, String)]) -> Result<Option<&'a str>, String> {

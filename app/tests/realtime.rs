@@ -94,6 +94,7 @@ fn lifecycle(step: &str, mode: Mode) -> Action {
         mode,
         params: vec![],
         timeout_ms: 0,
+        skipped_inputs: vec![],
     }
 }
 
@@ -129,6 +130,7 @@ fn continuous_command_becomes_step_command_mode_2() {
             mode: MODE_CONTINUOUS,
             params: vec![],
             timeout_ms: 0,
+            skipped_inputs: vec![],
         })
     );
 }
@@ -143,6 +145,7 @@ fn stop_command_becomes_step_command_mode_3() {
             mode: MODE_STOP,
             params: vec![],
             timeout_ms: 0,
+            skipped_inputs: vec![],
         })
     );
 }
@@ -160,6 +163,7 @@ fn config_realtime_step_gets_continuous_at_startup() {
             mode: 2,
             params: vec![],
             timeout_ms: 0,
+            skipped_inputs: vec![],
         }]
     );
 }

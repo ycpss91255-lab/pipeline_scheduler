@@ -33,6 +33,15 @@ impl Request {
             .all(|d| self.phases.get(d).is_none_or(|p| p.is_settled()))
     }
 
+    fn skipped_inputs(&self, step: &StepDef) -> Vec<String> {
+        step.opts
+            .inputs
+            .iter()
+            .filter(|(_, from)| self.phases.get(from) == Some(&Phase::Skipped))
+            .map(|(port, _)| port.clone())
+            .collect()
+    }
+
     fn is_complete(&self) -> bool {
         self.phases.values().all(|p| p.is_settled())
     }
@@ -137,6 +146,7 @@ impl Scheduler {
             mode,
             params: Vec::new(),
             timeout_ms: 0,
+            skipped_inputs: Vec::new(),
         }
     }
 
@@ -181,6 +191,10 @@ impl Scheduler {
             return;
         }
         let selected = pipeline.selected_branch(&req.params);
+        let skipped = match &selected {
+            Ok(branch) => pipeline.skipped_steps(&needed, *branch),
+            Err(_) => BTreeSet::new(),
+        };
         if let Ok(Some(branch)) = selected {
             if let Some(output) = pipeline.output_outside_branch(&req.outputs, branch) {
                 out.push(Action::Rejected {
@@ -191,22 +205,28 @@ impl Scheduler {
                 });
                 return;
             }
+            if let Some(output) = pipeline.output_always_skipped(&req.outputs, &skipped) {
+                out.push(Action::Rejected {
+                    reason: format!(
+                        "output '{output}' is always skipped when branch '{branch}' is selected in pipeline '{}'",
+                        pipeline.name
+                    ),
+                });
+                return;
+            }
         }
         self.accepted += 1;
         let id = format!("r{}", self.accepted);
         out.push(Action::Accepted { request_id: id.clone() });
-        let branch = match selected {
-            Ok(branch) => branch,
-            Err(reason) => {
-                for s in pipeline.steps.iter().filter(|s| !s.opts.realtime) {
-                    out.push(Action::log_detail(&id, &s.name, StepState::Skipped, 0, reason.clone()));
-                }
-                out.push(Action::Finished { request_id: id, outcome: Outcome::Failed });
-                return;
+        if let Err(reason) = selected {
+            for s in pipeline.steps.iter().filter(|s| !s.opts.realtime) {
+                out.push(Action::log_detail(&id, &s.name, StepState::Skipped, 0, reason.clone()));
             }
-        };
+            out.push(Action::Finished { request_id: id, outcome: Outcome::Failed });
+            return;
+        }
         let deadline_ms = if req.deadline_ms == 0 { pipeline.timeout_ms } else { req.deadline_ms };
-        let phases = Self::initial_phases(pipeline, &id, &needed, branch, out);
+        let phases = Self::initial_phases(pipeline, &id, &skipped, out);
         let request = Request {
             seq: self.accepted,
             pipeline: pi,
@@ -221,21 +241,16 @@ impl Scheduler {
     fn initial_phases(
         pipeline: &Pipeline,
         id: &str,
-        needed: &BTreeSet<String>,
-        branch: Option<&str>,
+        skipped: &BTreeSet<String>,
         out: &mut Vec<Action>,
     ) -> HashMap<String, Phase> {
         let mut phases = HashMap::new();
         for s in pipeline.steps.iter().filter(|s| !s.opts.realtime) {
-            let selected = match (branch, s.opts.branch.as_deref()) {
-                (Some(chosen), Some(own)) => chosen == own,
-                _ => true,
-            };
-            let phase = if needed.contains(&s.name) && selected {
-                Phase::Waiting
-            } else {
+            let phase = if skipped.contains(&s.name) {
                 out.push(Action::log(id, &s.name, StepState::Skipped, 0));
                 Phase::Skipped
+            } else {
+                Phase::Waiting
             };
             phases.insert(s.name.clone(), phase);
         }
@@ -313,6 +328,7 @@ impl Scheduler {
                     mode: Mode::Once,
                     params: req.params.clone(),
                     timeout_ms,
+                    skipped_inputs: req.skipped_inputs(s),
                 });
             }
         }

@@ -41,6 +41,7 @@ fn zero_deadline_is_not_an_immediate_timeout() {
                 mode: Mode::Once,
                 params: vec![],
                 timeout_ms: DEFAULT_TIMEOUT,
+                skipped_inputs: vec![],
             },
         ]
     );

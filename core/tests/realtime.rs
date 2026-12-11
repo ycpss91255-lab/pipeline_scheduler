@@ -24,6 +24,7 @@ fn lifecycle(step: &str, mode: Mode) -> Action {
         mode,
         params: vec![],
         timeout_ms: 0,
+        skipped_inputs: vec![],
     }
 }
 
@@ -126,6 +127,7 @@ fn run_does_not_command_realtime_steps_and_treats_them_as_ready() {
         mode: Mode::Once,
         params: vec![],
         timeout_ms: 1000,
+        skipped_inputs: vec![],
     }));
     let out = s.handle(status("r1", "seg", StepState::Done), 20);
     assert_eq!(steps_of(&out), vec!["fuse"]);

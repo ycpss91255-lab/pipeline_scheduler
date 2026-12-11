@@ -8,6 +8,7 @@ fn command() -> Action {
         mode: Mode::Once,
         params: vec![("storage_level".into(), "2".into()), ("cmp_mode".into(), "fast".into())],
         timeout_ms: 800,
+        skipped_inputs: vec![],
     }
 }
 
@@ -27,6 +28,7 @@ fn command_becomes_step_command() {
             mode: 1,
             params: vec![("storage_level".into(), "2".into()), ("cmp_mode".into(), "fast".into())],
             timeout_ms: 800,
+            skipped_inputs: vec![],
         })
     );
 }

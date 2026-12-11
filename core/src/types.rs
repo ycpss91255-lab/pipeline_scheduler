@@ -59,7 +59,14 @@ pub enum Event {
 pub enum Action {
     Accepted { request_id: String },
     Rejected { reason: String },
-    Command { request_id: String, step: String, mode: Mode, params: Vec<(String, String)>, timeout_ms: u64 },
+    Command {
+        request_id: String,
+        step: String,
+        mode: Mode,
+        params: Vec<(String, String)>,
+        timeout_ms: u64,
+        skipped_inputs: Vec<String>,
+    },
     Log(LogRecord),
     Finished { request_id: String, outcome: Outcome },
 }
