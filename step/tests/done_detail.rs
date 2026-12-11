@@ -16,6 +16,7 @@ fn once(request_id: &str) -> Command {
         mode: 1,
         params: vec![],
         timeout_ms: 1000,
+        skipped_inputs: vec![],
     }
 }
 

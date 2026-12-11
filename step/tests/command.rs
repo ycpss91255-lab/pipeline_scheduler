@@ -20,6 +20,7 @@ fn cmd(request_id: &str, step: &str, mode: u8, params: Vec<(String, String)>) ->
         mode,
         params,
         timeout_ms: 1000,
+        skipped_inputs: vec![],
     }
 }
 
