@@ -35,3 +35,6 @@ test-ros *args:
       -e HOME=/tmp -e ROS_LOG_DIR=/tmp/ros_log \
       -e CARGO_HOME=/work/.ros_ws/cargo-home \
       {{ros_rust_image}} bash test/ros_rust.sh {{args}}
+
+test-isolation *args:
+    bash test/isolation.sh {{args}}
