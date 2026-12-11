@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
@@ -22,6 +23,8 @@ const CONFIGS_PARAM: &str = "pipelines.configs";
 const LOG_PATH_PARAM: &str = "action_log.path";
 const TICK_PARAM: &str = "scheduler.tick_ms";
 const ERROR_THROTTLE: Duration = Duration::from_secs(1);
+const STARTUP_MATCH_WAIT_MS: u64 = 5000;
+const STOP_FLUSH: Duration = Duration::from_millis(500);
 
 fn main() -> ExitCode {
     match run() {
@@ -36,6 +39,11 @@ fn main() -> ExitCode {
 struct State {
     scheduler: Scheduler,
     requests: RequestPipelines,
+    step_pipelines: HashMap<String, String>,
+    node: Node,
+    status_topic: String,
+    steps: usize,
+    started: bool,
     log_file: File,
     command_pub: Publisher<StepCommandMsg>,
     action_log_pub: Publisher<StepStatusMsg>,
@@ -78,7 +86,11 @@ impl State {
 
     fn record(&mut self, record: &LogRecord) {
         let stamp = wall_stamp();
-        let pipeline = self.requests.pipeline_of(&record.request_id).unwrap_or_default();
+        let pipeline = self
+            .requests
+            .pipeline_of(&record.request_id)
+            .or_else(|| self.step_pipelines.get(&record.step).map(String::as_str))
+            .unwrap_or_default();
         let line = LogLine::new(record, pipeline, stamp);
         if let Err(e) = line.write_to(&mut self.log_file).and_then(|()| self.log_file.flush()) {
             log_error!(self.logger.throttle(ERROR_THROTTLE), "action log file: write failed: {e}");
@@ -134,6 +146,23 @@ impl State {
 
     fn on_tick(&mut self) {
         let now = self.now_ms();
+        if !self.started {
+            let matched = self.node.count_publishers(&self.status_topic).unwrap_or(0);
+            if matched < self.steps && now < STARTUP_MATCH_WAIT_MS {
+                return;
+            }
+            if matched < self.steps {
+                log_warn!(
+                    &self.logger,
+                    "{}: {matched} of {} step publisher(s) found after {STARTUP_MATCH_WAIT_MS} ms; sending CONTINUOUS anyway",
+                    self.status_topic,
+                    self.steps
+                );
+            }
+            self.started = true;
+            let actions = self.scheduler.handle(Event::Startup, now);
+            self.apply(&actions);
+        }
         let actions = self.scheduler.handle(Event::Tick, now);
         self.apply(&actions);
     }
@@ -212,9 +241,21 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     wiring.entries = entries;
     wiring_pub.publish(wiring)?;
 
+    let step_pipelines: HashMap<String, String> = loaded
+        .configs
+        .iter()
+        .flat_map(|c| c.steps.iter().map(|s| (s.name.clone(), c.name.clone())))
+        .collect();
+    let steps = step_pipelines.len();
+
     let state = Arc::new(Mutex::new(State {
         scheduler: loaded.scheduler,
         requests: RequestPipelines::default(),
+        step_pipelines,
+        node: Arc::clone(&node),
+        status_topic: String::new(),
+        steps,
+        started: false,
         log_file,
         command_pub,
         action_log_pub,
@@ -223,10 +264,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }));
 
     let s = Arc::clone(&state);
-    let _status_sub = node.create_subscription(
+    let status_sub = node.create_subscription(
         "~/step_status".qos(profile(100)),
         move |msg: StepStatusMsg| s.lock().unwrap().on_status(msg),
     )?;
+    state.lock().unwrap().status_topic = status_sub.topic_name();
     let s = Arc::clone(&state);
     let _run_srv = node.create_service::<Run, _>("~/run", move |req: Run_Request| s.lock().unwrap().on_run(req))?;
     let s = Arc::clone(&state);
@@ -236,6 +278,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     readiness.ready()?;
 
     executor.spin(SpinOptions::default()).first_error()?;
+    let stopped = {
+        let mut s = state.lock().unwrap();
+        let now = s.now_ms();
+        let actions = s.scheduler.handle(Event::Shutdown, now);
+        s.apply(&actions);
+        actions.iter().any(|a| matches!(a, Action::Command { .. }))
+    };
+    if stopped {
+        std::thread::sleep(STOP_FLUSH);
+    }
     readiness.finish()?;
     Ok(())
 }
