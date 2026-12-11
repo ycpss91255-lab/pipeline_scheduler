@@ -1,4 +1,4 @@
-use pipeline_scheduler_contract::{ModuleSpec, PipelineConfig};
+use pipeline_scheduler_contract::{Mode, ModuleSpec, PipelineConfig};
 use pipeline_scheduler_core::{Pipeline, StepOpts};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,6 +16,7 @@ pub struct StepPlan {
     pub deps: Vec<String>,
     pub timeout_ms: Option<u64>,
     pub accepts: Vec<String>,
+    pub realtime: bool,
     pub branch: Option<String>,
     pub inputs: Vec<(String, String)>,
 }
@@ -48,6 +49,7 @@ impl PipelinePlan {
                     deps,
                     timeout_ms: step.timeout_ms.map(u64::from),
                     accepts,
+                    realtime: step.mode == Mode::Realtime,
                     branch: step.branch.clone(),
                     inputs: config
                         .wires
@@ -79,6 +81,9 @@ impl PipelinePlan {
             let mut opts = StepOpts::new().accepts(&accepts);
             if let Some(ms) = step.timeout_ms {
                 opts = opts.timeout_ms(ms);
+            }
+            if step.realtime {
+                opts = opts.realtime();
             }
             if let Some(branch) = &step.branch {
                 opts = opts.branch(branch);

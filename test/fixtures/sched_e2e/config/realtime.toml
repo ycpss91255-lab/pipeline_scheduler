@@ -1,0 +1,24 @@
+[pipeline]
+name = "live"
+mode = "on_request"
+timeout_ms = 10000
+
+[modules]
+paths = ["../modules/fake_rt", "../modules/fake_a"]
+
+[[step]]
+name = "rt"
+module = "fake_rt"
+mode = "realtime"
+
+[[step]]
+name = "a"
+module = "fake_a"
+
+[[wire]]
+from = "rt.out"
+to = "a.in"
+
+[[output]]
+name = "result"
+from = "a.out"

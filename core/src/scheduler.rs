@@ -196,6 +196,15 @@ impl Scheduler {
             Err(_) => BTreeSet::new(),
         };
         if let Ok(Some(branch)) = selected {
+            if let Some(output) = pipeline.output_outside_branch(&req.outputs, branch) {
+                out.push(Action::Rejected {
+                    reason: format!(
+                        "output '{output}' is not in selected branch '{branch}' of pipeline '{}'",
+                        pipeline.name
+                    ),
+                });
+                return;
+            }
             if let Some(output) = pipeline.output_always_skipped(&req.outputs, &skipped) {
                 out.push(Action::Rejected {
                     reason: format!(

@@ -5,6 +5,8 @@ use pipeline_scheduler_core::{Action, LogRecord, Mode, StepState};
 use crate::Stamp;
 
 pub const MODE_ONCE: u8 = 1;
+pub const MODE_CONTINUOUS: u8 = 2;
+pub const MODE_STOP: u8 = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StepCommandMsg {
@@ -36,8 +38,8 @@ pub struct StepStatusMsg {
 pub fn mode_code(mode: Mode) -> u8 {
     match mode {
         Mode::Once => MODE_ONCE,
-        Mode::Continuous => 2,
-        Mode::Stop => 3,
+        Mode::Continuous => MODE_CONTINUOUS,
+        Mode::Stop => MODE_STOP,
     }
 }
 
