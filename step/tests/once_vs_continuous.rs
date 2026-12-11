@@ -22,6 +22,7 @@ fn cmd(request_id: &str, mode: u8) -> Command {
         mode,
         params: vec![],
         timeout_ms: 1000,
+        skipped_inputs: vec![],
     }
 }
 
