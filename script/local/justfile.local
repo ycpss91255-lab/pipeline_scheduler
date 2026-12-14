@@ -45,7 +45,7 @@ test-isolation *args: _image-devel
     ROS_RUST_IMAGE="$(./script/local/image.sh devel)" bash test/isolation.sh "$@"
 
 _image-devel:
-    QUIET=1 ./script/build.sh devel
+    QUIET=1 ./script/local/build.sh devel
 
 _image-test:
-    QUIET=1 ./script/build.sh test
+    QUIET=1 ./script/local/build.sh test
