@@ -9,9 +9,12 @@ default:
 test: test-comments test-rust test-msgs test-doc test-ci test-ros
 
 lint:
-    docker run --rm -u "$(id -u):$(id -g)" -v "{{ws}}:/work" -w /work \
-      -e CARGO_HOME=/work/.cargo-home \
-      {{rust_image}} bash script/local/lint.sh
+    net="ps-lint-$$" && docker network create "$net" >/dev/null && \
+    trap 'docker network rm "$net" >/dev/null' EXIT && trap 'exit 130' INT TERM && \
+    docker run --rm --network "$net" -u "$(id -u):$(id -g)" -v "{{ws}}:/work" -w /work \
+      -e HOME=/tmp -e ROS_LOG_DIR=/tmp/ros_log \
+      -e CARGO_HOME=/work/.ros_ws/cargo-home \
+      {{ros_rust_image}} bash script/local/lint.sh
 
 test-comments:
     docker run --rm -u "$(id -u):$(id -g)" -v "{{ws}}:/work" -w /work \

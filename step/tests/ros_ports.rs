@@ -59,8 +59,7 @@ fn output_then_input_with_the_same_name_is_an_error() {
         .expect("first registration");
     let err = step
         .input::<StringMsg, _>("mask", "/t/b/in", QOS_PROFILE_DEFAULT, |_m: StringMsg| {})
-        .err()
-        .expect("input 'mask' after output 'mask' must be rejected");
+        .expect_err("input 'mask' after output 'mask' must be rejected");
     assert!(
         err.to_string().contains("mask"),
         "error names the port: {err}"
@@ -86,8 +85,7 @@ fn the_same_input_registered_twice_is_an_error() {
         .expect("first registration");
     let err = step
         .input::<StringMsg, _>("depth", "/t/d/in2", QOS_PROFILE_DEFAULT, |_m: StringMsg| {})
-        .err()
-        .expect("input 'depth' registered twice must be rejected");
+        .expect_err("input 'depth' registered twice must be rejected");
     assert!(
         err.to_string().contains("depth"),
         "error names the port: {err}"
@@ -187,8 +185,7 @@ fn port_names_stay_unique_across_input_kinds() {
             QOS_PROFILE_DEFAULT,
             |_m: StringMsg| {},
         )
-        .err()
-        .expect("latest input 'image' after paired input 'image' must be rejected");
+        .expect_err("latest input 'image' after paired input 'image' must be rejected");
     assert!(
         err.to_string().contains("image"),
         "error names the port: {err}"
@@ -203,8 +200,7 @@ fn port_names_stay_unique_across_input_kinds() {
             QOS_PROFILE_DEFAULT,
             |_m: StringMsg| {},
         )
-        .err()
-        .expect("latest input 'prompt' after output 'prompt' must be rejected");
+        .expect_err("latest input 'prompt' after output 'prompt' must be rejected");
     assert!(
         err.to_string().contains("prompt"),
         "error names the port: {err}"

@@ -42,9 +42,7 @@ fn data(
 
 #[test]
 fn capacity_zero_is_an_error() {
-    let err = InputBuffer::<String>::new(0)
-        .err()
-        .expect("capacity 0 must be rejected");
+    let err = InputBuffer::<String>::new(0).expect_err("capacity 0 must be rejected");
     assert!(
         err.to_string().contains("scheduler.input_buffer"),
         "error names the parameter: {err}"
@@ -56,8 +54,7 @@ fn a_port_registered_twice_is_an_error_naming_it() {
     let mut b = single();
     let err = b
         .add_port("in", InputKind::Latest)
-        .err()
-        .expect("duplicate port");
+        .expect_err("duplicate port");
     assert!(
         err.to_string().contains("'in'"),
         "error names the port: {err}"
@@ -69,8 +66,7 @@ fn data_for_an_unknown_port_is_an_error_naming_it() {
     let mut b = single();
     let err = b
         .on_data("nope", "r1", s("x"), T0)
-        .err()
-        .expect("unknown port");
+        .expect_err("unknown port");
     assert!(
         err.to_string().contains("'nope'"),
         "error names the port: {err}"
