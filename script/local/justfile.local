@@ -1,6 +1,6 @@
 set positional-arguments := true
 
-test: test-comments test-rust test-msgs test-doc test-ci test-base test-ros test-image-tag test-image-isolation test-runtime
+test: test-comments test-ipc test-rust test-msgs test-doc test-ci test-base test-ros test-image-tag test-image-isolation test-runtime
 
 lint: _image-devel
     net="ps-lint-$$" && docker network create "$net" >/dev/null && \
@@ -10,6 +10,9 @@ lint: _image-devel
 
 test-comments: _image-test
     ./script/local/run.sh test -- bash test/no_comments.sh
+
+test-ipc: _image-test
+    bash test/ipc.sh
 
 test-rust *args: _image-test
     ./script/local/run.sh test -e CARGO_HOME=/work/.cargo-home -e CARGO_TARGET_DIR=/work/target \
