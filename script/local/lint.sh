@@ -12,7 +12,7 @@ command -v colcon >/dev/null 2>&1 || missing+=(colcon)
 cargo fmt --version >/dev/null 2>&1 || missing+=(rustfmt)
 cargo clippy --version >/dev/null 2>&1 || missing+=(clippy)
 if ((${#missing[@]})); then
-  echo "FAIL: missing in image: ${missing[*]} (use ghcr.io/ycpss91255-lab/ros_node-rs:main-rust-base)"
+  echo "FAIL: missing in image: ${missing[*]} (run it in the devel image of this repo: just lint)"
   exit 1
 fi
 
