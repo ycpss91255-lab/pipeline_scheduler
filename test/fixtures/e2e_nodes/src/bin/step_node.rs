@@ -61,7 +61,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 drop(req);
                 return;
             }
-            let skipped = data.strip_prefix("skip:").map(|items| format!("skipped: {items}"));
+            let skipped = data
+                .strip_prefix("skip:")
+                .map(|items| format!("skipped: {items}"));
             match publisher.publish(StringMsg {
                 data: process(&prefix, &data),
             }) {

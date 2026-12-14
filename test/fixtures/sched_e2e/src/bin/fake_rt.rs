@@ -41,11 +41,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             if on.swap(true, Ordering::SeqCst) {
                 return;
             }
-            let (running, count, publisher) = (Arc::clone(&on), Arc::clone(&count), Arc::clone(&publisher));
+            let (running, count, publisher) =
+                (Arc::clone(&on), Arc::clone(&count), Arc::clone(&publisher));
             std::thread::spawn(move || {
                 while running.load(Ordering::SeqCst) {
                     let n = count.fetch_add(1, Ordering::SeqCst) + 1;
-                    let _ = publisher.publish(StringMsg { data: format!("rt-{n}") });
+                    let _ = publisher.publish(StringMsg {
+                        data: format!("rt-{n}"),
+                    });
                     std::thread::sleep(PERIOD);
                 }
             });
