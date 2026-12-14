@@ -6,7 +6,7 @@ ws := justfile_directory()
 default:
     @just --list
 
-test: test-comments test-rust test-msgs test-doc test-ci test-ros
+test: test-comments test-rust test-msgs test-doc test-ci test-base test-ros
 
 lint:
     net="ps-lint-$$" && docker network create "$net" >/dev/null && \
@@ -37,6 +37,12 @@ test-doc:
 test-ci:
     docker run --rm -u "$(id -u):$(id -g)" -v "{{ws}}:/work" -w /work \
       {{ros_image}} bash test/ci_gate.sh
+
+test-base:
+    gd="$(git rev-parse --path-format=absolute --git-common-dir)" && \
+    docker run --rm -u "$(id -u):$(id -g)" -v "{{ws}}:/work" -v "$gd:$gd:ro" -w /work \
+      -e HOME=/tmp -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
+      {{ros_image}} bash test/base_structure.sh
 
 test-ros *args:
     net="ps-test-ros-$$" && docker network create "$net" >/dev/null && \
