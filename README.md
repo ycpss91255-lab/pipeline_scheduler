@@ -141,7 +141,7 @@ crate 內的模組：
 - `load`：讀所有 `config.toml` 與其 `[modules] paths` 下的 `module.toml`，做啟動檢查並建立核心排程器；所有問題一次列出
 - `params`：參數分層（repo 參數檔 < 部署參數檔 < 啟動時的 `-p`）。只靠 rcl 時，第二個 `--params-file` 會蓋過命令列的 `-p`，所以 `cli_param_args` 取出命令列 `--ros-args` 區段裡的 `-p` 規則，原樣當成 node 專屬參數（rclrs `NodeOptions::arguments`）再交給 node 一次，排在所有參數檔之上。帶 node 名稱前綴的規則（`-p <node>:<name>:=<value>`）也會轉交，但 rclrs 0.8 只套用存在 `/**` 或 node 全名下的規則，所以對 node 仍然無效
 - `ready`：就緒檔。啟動時刪掉舊的（容器重啟留下的不能算就緒），初始化完成後寫入 `<pid> <starttime>`（`/proc/<pid>/stat` 第 22 欄，PID 被重用時不會誤判），正常結束時刪除。檔案在 `$ROS_NODE_READY_DIR`（未設時用預設目錄）下，檔名是 node 全名去掉開頭的 `/`、其餘 `/` 換成 `.`（`/t/ros_node` → `t.ros_node`）。寫入時先寫旁邊的暫存檔再改名，檔案一出現就是完整內容
-- `shutdown`：rclrs 不裝 signal handler，預設動作會在 `spin` 返回前結束程序，之後的清理（例如刪就緒檔）不會執行。`halt_on_signals` 讓第一個 SIGINT 或 SIGTERM 停止 executor 的 spin，並保留 signal handler。關閉途中再次收到 SIGINT 或 SIGTERM 時，仍會完成正常關閉並刪除就緒檔
+- `shutdown`：rclrs 不裝 signal handler，預設動作會在 `spin` 返回前結束程序，之後的清理（例如刪就緒檔）不會執行。`halt_on_signals` 讓第一個 SIGINT 或 SIGTERM 停止 executor 的 spin，並保留 signal handler。關閉途中再次收到 SIGINT 或 SIGTERM 時，仍會完成正常關閉並刪除就緒檔；關閉卡住時要用 SIGKILL 結束
 
 ## 狀態
 
