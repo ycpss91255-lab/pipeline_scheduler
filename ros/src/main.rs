@@ -12,6 +12,7 @@ use pipeline_scheduler_app::{
 };
 use pipeline_scheduler_contract::{wiring_table, Mode};
 use pipeline_scheduler_core::{Action, Event, LogRecord, RunRequest, Scheduler, StepStatus};
+use ros_env::builtin_interfaces::msg::Time;
 use ros_env::diagnostic_msgs::msg::KeyValue;
 use ros_env::pipeline_scheduler_msgs::msg::{
     StepCommand as StepCommandMsg, StepStatus as StepStatusMsg, Wiring, WiringEntry,
@@ -115,14 +116,17 @@ impl State {
             );
         }
         let s = step_status(record, stamp);
-        let mut msg = StepStatusMsg::default();
-        msg.request_id = s.request_id;
-        msg.step = s.step;
-        msg.state = s.state;
-        msg.detail = s.detail;
-        msg.duration_ms = s.duration_ms;
-        msg.stamp.sec = s.stamp.sec;
-        msg.stamp.nanosec = s.stamp.nanosec;
+        let msg = StepStatusMsg {
+            request_id: s.request_id,
+            step: s.step,
+            state: s.state,
+            detail: s.detail,
+            duration_ms: s.duration_ms,
+            stamp: Time {
+                sec: s.stamp.sec,
+                nanosec: s.stamp.nanosec,
+            },
+        };
         if let Err(e) = self.action_log_pub.publish(msg) {
             log_error!(
                 self.logger.throttle(ERROR_THROTTLE),
@@ -299,9 +303,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             topic: e.topic,
         })
         .collect();
-    let mut wiring = Wiring::default();
-    wiring.entries = entries;
-    wiring_pub.publish(wiring)?;
+    wiring_pub.publish(Wiring { entries })?;
 
     let step_pipelines: HashMap<String, String> = loaded
         .configs
