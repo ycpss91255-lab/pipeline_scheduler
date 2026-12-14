@@ -70,7 +70,8 @@ cat >"$OUT/scheduler.yaml" <<EOF
     scheduler:
       tick_ms: 50
 EOF
-start scheduler "$BIN/pipeline_scheduler" --ros-args -r __ns:=/e2e --params-file "$OUT/scheduler.yaml"
+start scheduler "$BIN/pipeline_scheduler" --ros-args -r __ns:=/e2e --params-file "$OUT/scheduler.yaml" \
+  --log-level "e2e.pipeline_scheduler:=${SCHED_LOG_LEVEL:-info}"
 end=$((SECONDS + 30))
 until [[ -f $READY ]] || ((SECONDS >= end)); do sleep 0.2; done
 if [[ -f $READY ]]; then

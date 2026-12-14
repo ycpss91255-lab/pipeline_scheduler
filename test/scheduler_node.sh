@@ -57,7 +57,8 @@ params_file() {
 }
 
 start_node() {
-  timeout --foreground --kill-after=5 120 "$BIN" --ros-args -r __ns:=$NS --params-file "$1" 2>"$2" &
+  timeout --foreground --kill-after=5 120 "$BIN" --ros-args -r __ns:=$NS --params-file "$1" \
+    --log-level "vision.pipeline_scheduler:=${SCHED_LOG_LEVEL:-info}" 2>"$2" &
   node_pid=$!
   pids+=("$node_pid")
 }
