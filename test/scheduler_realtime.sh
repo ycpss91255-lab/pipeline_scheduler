@@ -105,11 +105,19 @@ else
 fi
 
 wait_for 60 test -f "$OUT/request_id"
-pkill -INT -P "$sched"
+pkill -INT -P "$sched" || fail "first SIGINT did not reach the scheduler"
+sleep 0.05
+pkill -INT -P "$sched" || fail "second SIGINT did not reach the scheduler"
 if wait_for 20 exited "$sched"; then
-  pass "scheduler exits after SIGINT"
+  wait "$sched"
+  status=$?
+  if ((status == 0)) && [[ ! -e $READY ]]; then
+    pass "two SIGINTs: scheduler exits 0 and removes its ready file"
+  else
+    fail "two SIGINTs: expected exit 0 and no ready file, got exit $status, ready file $([[ -e $READY ]] && echo present || echo absent)"
+  fi
 else
-  fail "scheduler still running 20 s after SIGINT"
+  fail "scheduler still running 20 s after two SIGINTs"
 fi
 
 wait "$driver"
