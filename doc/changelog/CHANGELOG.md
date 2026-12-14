@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [v0.2.0-rc2] - 2026-12-14
+
+預發布，測試用，不是正式版。
+
 ### Added
 - 排程器 node 的 runtime 與 runtime-test stage（#45）
 - 範本的 base-version-monitor workflow（#50）
