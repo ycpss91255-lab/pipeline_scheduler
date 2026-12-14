@@ -86,6 +86,7 @@ impl<T: Clone> Port<T> {
 #[derive(Debug, Clone)]
 struct Waiter {
     request_id: String,
+    skipped: Vec<String>,
     deadline: Duration,
 }
 
@@ -151,9 +152,9 @@ impl<T: Clone> InputBuffer<T> {
         let mut i = 0;
         while i < self.waiting.len() {
             let w = &self.waiting[i];
-            if self.complete(&w.request_id) {
+            if self.complete(&w.request_id, &w.skipped) {
                 let w = self.waiting.remove(i);
-                ready.push(self.take(&w.request_id));
+                ready.push(self.take(&w.request_id, &w.skipped));
             } else {
                 i += 1;
             }
@@ -162,14 +163,19 @@ impl<T: Clone> InputBuffer<T> {
     }
 
     pub fn on_once(&mut self, request_id: &str, timeout_ms: u32, now: Duration) -> Pairing<T> {
-        if self.complete(request_id) {
-            return Pairing::Ready(self.take(request_id));
+        self.on_once_skipping(request_id, &[], timeout_ms, now)
+    }
+
+    pub fn on_once_skipping(&mut self, request_id: &str, skipped: &[String], timeout_ms: u32, now: Duration) -> Pairing<T> {
+        if self.complete(request_id, skipped) {
+            return Pairing::Ready(self.take(request_id, skipped));
         }
         if timeout_ms == 0 {
-            return Pairing::Missing(self.missing(request_id));
+            return Pairing::Missing(self.missing(request_id, skipped));
         }
         self.waiting.push(Waiter {
             request_id: request_id.to_string(),
+            skipped: skipped.to_vec(),
             deadline: now + Duration::from_millis(u64::from(timeout_ms)),
         });
         Pairing::Waiting
@@ -199,18 +205,21 @@ impl<T: Clone> InputBuffer<T> {
             self.waiting.drain(..).partition(|w| w.deadline <= now);
         self.waiting = keep;
         due.into_iter()
-            .map(|w| (w.deadline, self.missing(&w.request_id)))
+            .map(|w| (w.deadline, self.missing(&w.request_id, &w.skipped)))
             .collect()
     }
 
-    fn complete(&self, request_id: &str) -> bool {
-        self.ports.iter().all(|p| p.has(request_id))
+    fn complete(&self, request_id: &str, skipped: &[String]) -> bool {
+        self.ports
+            .iter()
+            .all(|p| skipped.contains(&p.name) || p.has(request_id))
     }
 
-    fn take(&mut self, request_id: &str) -> Ready<T> {
+    fn take(&mut self, request_id: &str, skipped: &[String]) -> Ready<T> {
         let inputs = self
             .ports
             .iter_mut()
+            .filter(|p| !skipped.contains(&p.name))
             .filter_map(|p| p.take(request_id).map(|v| (p.name.clone(), v)))
             .collect();
         Ready {
@@ -219,13 +228,13 @@ impl<T: Clone> InputBuffer<T> {
         }
     }
 
-    fn missing(&self, request_id: &str) -> Missing {
+    fn missing(&self, request_id: &str, skipped: &[String]) -> Missing {
         Missing {
             request_id: request_id.to_string(),
             ports: self
                 .ports
                 .iter()
-                .filter(|p| !p.has(request_id))
+                .filter(|p| !skipped.contains(&p.name) && !p.has(request_id))
                 .map(|p| p.name.clone())
                 .collect(),
         }

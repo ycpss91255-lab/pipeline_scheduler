@@ -137,6 +137,11 @@ rule_check "realtime step with branch is an error" \
   'realtime' '`branch`' '錯誤'
 rule_check "requested output outside the selected branch is rejected" \
   'output' '選到的分支' '拒絕'
+if grep -qE "$(word_re skipped_inputs)" <<<"$ch5"; then
+  pass "chapter 5 documents skipped_inputs (ONCE does not wait for those ports)"
+else
+  fail "chapter 5 does not mention skipped_inputs (ONCE does not wait for those ports, input() returns None)"
+fi
 
 if (( fails > 0 )); then
   echo "contract_doc: $fails check(s) failed"

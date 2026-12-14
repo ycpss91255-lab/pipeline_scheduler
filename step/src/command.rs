@@ -29,6 +29,7 @@ pub struct Command {
     pub mode: u8,
     pub params: Vec<(String, String)>,
     pub timeout_ms: u32,
+    pub skipped_inputs: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

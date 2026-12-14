@@ -36,3 +36,17 @@
       wiring:
         enabled: true
       input_buffer: 8
+/e2e/join_step_node:
+  ros__parameters:
+    scheduler:
+      step: seg_j
+      node: /e2e/pipeline_scheduler
+      wiring:
+        enabled: true
+      input_buffer: 8
+    topics:
+      input:
+        a: /e2e/seg_j/a
+        b: /e2e/seg_j/b
+      output:
+        out: /e2e/seg_j/out
