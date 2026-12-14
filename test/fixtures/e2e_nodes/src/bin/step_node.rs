@@ -81,9 +81,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let on_stop = Arc::clone(&continuous);
         step.on_continuous(
             move |run: ContinuousStart| {
+                eprintln!("start {}", run.request_id);
                 *on_start.lock().unwrap() = Some(run.request_id);
             },
             move |request_id: &str| {
+                eprintln!("stop {request_id}");
                 let mut c = on_stop.lock().unwrap();
                 if c.as_deref() == Some(request_id) {
                     *c = None;

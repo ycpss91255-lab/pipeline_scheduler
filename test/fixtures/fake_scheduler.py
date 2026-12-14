@@ -326,6 +326,23 @@ def main():
     else:
         fail(name, f'{fmt(got)} outputs={f.outputs["seg_a"]}')
 
+    name = 'repeated CONTINUOUS with the same request_id emits no extra StepStatus'
+    f.command('r-repeat', 'seg_a', StepCommand.CONTINUOUS)
+    f.wait(lambda: f.status_of('r-repeat'), 10)
+    f.command('r-repeat', 'seg_a', StepCommand.CONTINUOUS)
+    f.command('r-probe', 'seg_a', StepCommand.ONCE)
+    f.wait(lambda: f.status_of('r-probe'), 10)
+    got = f.status_of('r-repeat')
+    probe = f.status_of('r-probe')
+    if [s.state for s in got] == [StepStatus.STARTED] \
+            and [s.state for s in probe] == [StepStatus.FAILED] \
+            and probe[0].detail == 'step is running continuously':
+        ok(name)
+    else:
+        fail(name, f'{fmt(got)} probe={fmt(probe)}')
+    f.command('r-repeat', 'seg_a', StepCommand.STOP)
+    f.wait(lambda: any(s.state == StepStatus.DONE for s in f.status_of('r-repeat')[len(got):]), 10)
+
     table = Wiring(entries=[
         WiringEntry(step='seg_a', port='in', topic='/e2e/rewired/in'),
         WiringEntry(step='seg_b', port='in', topic='/e2e/rewired/in'),
