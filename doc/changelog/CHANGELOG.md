@@ -31,6 +31,10 @@
 - output 不在選到的分支時拒絕 Run（#26）
 - 整合套件不等被略過的輸入（#25）
 
+### Fixed
+- 排程器收到 SIGINT 後，就緒檔偶爾沒有刪除（#19）
+- test-ros 與其他 ROS 容器互相干擾（#22）
+
 ### Compatibility
 - StepCommand 多了一個欄位，排程器與所有步驟 node 必須使用同一版的 `pipeline_scheduler_msgs`，不能混用 0.1.x 與 0.2.0。
 
@@ -44,6 +48,9 @@
 ### Added
 - `StepRequest::done_with`
 - DONE 的 detail 保留在動作紀錄中
+
+### Fixed
+- serde 改用沒有被 yank 的版本
 
 ## [v0.1.0] - 2026-12-09
 
