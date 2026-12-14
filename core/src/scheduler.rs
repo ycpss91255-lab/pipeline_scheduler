@@ -6,7 +6,11 @@ use crate::types::{Action, Event, Mode, Outcome, RunRequest, StepState, StepStat
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
     Waiting,
-    Running { commanded_at: u64, since: u64, started: bool },
+    Running {
+        commanded_at: u64,
+        since: u64,
+        started: bool,
+    },
     Done,
     Skipped,
 }
@@ -48,7 +52,9 @@ impl Request {
 
     fn step_deadline(&self, step: &StepDef) -> Option<u64> {
         match (self.phases.get(&step.name), step.opts.timeout_ms) {
-            (Some(Phase::Running { commanded_at, .. }), Some(t)) => Some(commanded_at.saturating_add(t)),
+            (Some(Phase::Running { commanded_at, .. }), Some(t)) => {
+                Some(commanded_at.saturating_add(t))
+            }
             _ => None,
         }
     }
@@ -79,7 +85,9 @@ impl Scheduler {
         for p in &pipelines {
             if !seen.insert(p.name.as_str()) {
                 if reported.insert(p.name.as_str()) {
-                    errors.push(PipelineError::DuplicatePipeline { pipeline: p.name.clone() });
+                    errors.push(PipelineError::DuplicatePipeline {
+                        pipeline: p.name.clone(),
+                    });
                 }
                 continue;
             }
@@ -129,14 +137,23 @@ impl Scheduler {
     }
 
     fn on_startup(&mut self, now: u64, out: &mut Vec<Action>) {
-        for s in self.pipelines.iter().flat_map(|p| &p.steps).filter(|s| s.opts.realtime) {
+        for s in self
+            .pipelines
+            .iter()
+            .flat_map(|p| &p.steps)
+            .filter(|s| s.opts.realtime)
+        {
             self.continuous.push((s.name.clone(), now));
             out.push(Self::lifecycle(&s.name, Mode::Continuous));
         }
     }
 
     fn on_shutdown(&self, out: &mut Vec<Action>) {
-        out.extend(self.continuous.iter().map(|(step, _)| Self::lifecycle(step, Mode::Stop)));
+        out.extend(
+            self.continuous
+                .iter()
+                .map(|(step, _)| Self::lifecycle(step, Mode::Stop)),
+        );
     }
 
     fn lifecycle(step: &str, mode: Mode) -> Action {
@@ -151,11 +168,9 @@ impl Scheduler {
     }
 
     fn on_continuous_status(&mut self, st: StepStatus, now: u64, out: &mut Vec<Action>) {
-        let Some((_, since)) = self
-            .continuous
-            .iter_mut()
-            .find(|(step, _)| *step == st.step && st.request_id.strip_prefix("continuous-") == Some(step))
-        else {
+        let Some((_, since)) = self.continuous.iter_mut().find(|(step, _)| {
+            *step == st.step && st.request_id.strip_prefix("continuous-") == Some(step)
+        }) else {
             return;
         };
         match st.state {
@@ -165,7 +180,13 @@ impl Scheduler {
             }
             StepState::Done => {
                 let elapsed = now.saturating_sub(*since);
-                out.push(Action::log_detail(&st.request_id, &st.step, StepState::Done, elapsed, st.detail));
+                out.push(Action::log_detail(
+                    &st.request_id,
+                    &st.step,
+                    StepState::Done,
+                    elapsed,
+                    st.detail,
+                ));
             }
             StepState::Failed | StepState::Timeout | StepState::Skipped => {}
         }
@@ -173,7 +194,9 @@ impl Scheduler {
 
     fn on_run(&mut self, req: RunRequest, now: u64, out: &mut Vec<Action>) {
         let Some(pi) = self.pipelines.iter().position(|p| p.name == req.pipeline) else {
-            out.push(Action::Rejected { reason: format!("unknown pipeline '{}'", req.pipeline) });
+            out.push(Action::Rejected {
+                reason: format!("unknown pipeline '{}'", req.pipeline),
+            });
             return;
         };
         let pipeline = &self.pipelines[pi];
@@ -186,7 +209,10 @@ impl Scheduler {
         };
         if let Some(key) = pipeline.undeclared_param(req.params.iter().map(|(k, _)| k.as_str())) {
             out.push(Action::Rejected {
-                reason: format!("param '{key}' is not declared by any step of pipeline '{}'", pipeline.name),
+                reason: format!(
+                    "param '{key}' is not declared by any step of pipeline '{}'",
+                    pipeline.name
+                ),
             });
             return;
         }
@@ -217,15 +243,30 @@ impl Scheduler {
         }
         self.accepted += 1;
         let id = format!("r{}", self.accepted);
-        out.push(Action::Accepted { request_id: id.clone() });
+        out.push(Action::Accepted {
+            request_id: id.clone(),
+        });
         if let Err(reason) = selected {
             for s in pipeline.steps.iter().filter(|s| !s.opts.realtime) {
-                out.push(Action::log_detail(&id, &s.name, StepState::Skipped, 0, reason.clone()));
+                out.push(Action::log_detail(
+                    &id,
+                    &s.name,
+                    StepState::Skipped,
+                    0,
+                    reason.clone(),
+                ));
             }
-            out.push(Action::Finished { request_id: id, outcome: Outcome::Failed });
+            out.push(Action::Finished {
+                request_id: id,
+                outcome: Outcome::Failed,
+            });
             return;
         }
-        let deadline_ms = if req.deadline_ms == 0 { pipeline.timeout_ms } else { req.deadline_ms };
+        let deadline_ms = if req.deadline_ms == 0 {
+            pipeline.timeout_ms
+        } else {
+            req.deadline_ms
+        };
         let phases = Self::initial_phases(pipeline, &id, &skipped, out);
         let request = Request {
             seq: self.accepted,
@@ -269,23 +310,48 @@ impl Scheduler {
         else {
             return;
         };
-        let Phase::Running { commanded_at, since, started } = *phase else {
+        let Phase::Running {
+            commanded_at,
+            since,
+            started,
+        } = *phase
+        else {
             return;
         };
         let elapsed = now.saturating_sub(since);
         match st.state {
             StepState::Started if !started => {
-                *phase = Phase::Running { commanded_at, since: now, started: true };
+                *phase = Phase::Running {
+                    commanded_at,
+                    since: now,
+                    started: true,
+                };
                 out.push(Action::log(&st.request_id, &st.step, StepState::Started, 0));
             }
             StepState::Done => {
                 *phase = Phase::Done;
-                out.push(Action::log_detail(&st.request_id, &st.step, StepState::Done, elapsed, st.detail));
+                out.push(Action::log_detail(
+                    &st.request_id,
+                    &st.step,
+                    StepState::Done,
+                    elapsed,
+                    st.detail,
+                ));
                 self.advance(&st.request_id, now, out);
             }
             StepState::Failed | StepState::Timeout => {
-                let what = if st.state == StepState::Failed { "failed" } else { "timed out" };
-                out.push(Action::log_detail(&st.request_id, &st.step, st.state, elapsed, st.detail));
+                let what = if st.state == StepState::Failed {
+                    "failed"
+                } else {
+                    "timed out"
+                };
+                out.push(Action::log_detail(
+                    &st.request_id,
+                    &st.step,
+                    st.state,
+                    elapsed,
+                    st.detail,
+                ));
                 self.skip_waiting(&st.request_id, &st.step, what, out);
                 self.finish(st.request_id, Outcome::Failed, out);
             }
@@ -306,7 +372,13 @@ impl Scheduler {
             } else {
                 "request failed".to_string()
             };
-            out.push(Action::log_detail(id, &s.name, StepState::Skipped, 0, detail));
+            out.push(Action::log_detail(
+                id,
+                &s.name,
+                StepState::Skipped,
+                0,
+                detail,
+            ));
         }
     }
 
@@ -320,7 +392,11 @@ impl Scheduler {
                 let timeout_ms = s.opts.timeout_ms.map_or(time_left, |t| t.min(time_left));
                 req.phases.insert(
                     s.name.clone(),
-                    Phase::Running { commanded_at: now, since: now, started: false },
+                    Phase::Running {
+                        commanded_at: now,
+                        since: now,
+                        started: false,
+                    },
                 );
                 out.push(Action::Command {
                     request_id: id.to_string(),
@@ -339,7 +415,10 @@ impl Scheduler {
 
     fn finish(&mut self, request_id: String, outcome: Outcome, out: &mut Vec<Action>) {
         self.requests.remove(&request_id);
-        out.push(Action::Finished { request_id, outcome });
+        out.push(Action::Finished {
+            request_id,
+            outcome,
+        });
     }
 
     fn expire(&mut self, now: u64, out: &mut Vec<Action>) {
@@ -359,12 +438,21 @@ impl Scheduler {
         let req = &self.requests[&id];
         for s in &self.pipelines[req.pipeline].steps {
             match req.phases.get(&s.name).copied() {
-                Some(Phase::Running { commanded_at, since, .. }) => {
+                Some(Phase::Running {
+                    commanded_at,
+                    since,
+                    ..
+                }) => {
                     let from = match req.step_deadline(s) {
                         Some(d) if now >= d => commanded_at,
                         _ => since,
                     };
-                    out.push(Action::log(&id, &s.name, StepState::Timeout, now.saturating_sub(from)));
+                    out.push(Action::log(
+                        &id,
+                        &s.name,
+                        StepState::Timeout,
+                        now.saturating_sub(from),
+                    ));
                 }
                 Some(Phase::Waiting) => out.push(Action::log_detail(
                     &id,

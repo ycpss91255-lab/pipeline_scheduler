@@ -5,7 +5,9 @@ use pipeline_scheduler_core::{Action, Mode, Outcome, StepState};
 
 #[test]
 fn run_commands_only_first_step() {
-    let mut h = Harness::new(chain_pipeline()).script("a", None).script("b", None);
+    let mut h = Harness::new(chain_pipeline())
+        .script("a", None)
+        .script("b", None);
     let out = h.send(run(&[], 0));
     assert!(out.contains(&Action::Command {
         request_id: "r1".into(),
@@ -21,7 +23,9 @@ fn run_commands_only_first_step() {
 
 #[test]
 fn second_step_only_after_first_done() {
-    let mut h = Harness::new(chain_pipeline()).script("a", Some(30)).script("b", None);
+    let mut h = Harness::new(chain_pipeline())
+        .script("a", Some(30))
+        .script("b", None);
     h.send(run(&[], 0));
     h.advance_to(29);
     assert_eq!(h.commands("r1"), vec!["a"], "b must wait for a DONE");
@@ -32,7 +36,9 @@ fn second_step_only_after_first_done() {
 
 #[test]
 fn chain_completes_with_four_log_records() {
-    let mut h = Harness::new(chain_pipeline()).script("a", Some(30)).script("b", Some(20));
+    let mut h = Harness::new(chain_pipeline())
+        .script("a", Some(30))
+        .script("b", Some(20));
     h.advance_to(100);
     h.send(run(&[], 0));
     h.advance_to(1000);
@@ -52,7 +58,9 @@ fn chain_completes_with_four_log_records() {
 
 #[test]
 fn finished_comes_after_last_log_record() {
-    let mut h = Harness::new(chain_pipeline()).script("a", Some(5)).script("b", Some(5));
+    let mut h = Harness::new(chain_pipeline())
+        .script("a", Some(5))
+        .script("b", Some(5));
     h.send(run(&[], 0));
     h.advance_to(100);
     let last_log = h
@@ -71,11 +79,15 @@ fn finished_comes_after_last_log_record() {
 
 #[test]
 fn accepted_is_first_action_before_any_command() {
-    let mut h = Harness::new(chain_pipeline()).script("a", Some(10)).script("b", Some(10));
+    let mut h = Harness::new(chain_pipeline())
+        .script("a", Some(10))
+        .script("b", Some(10));
     let out = h.send(run(&[], 0));
     assert_eq!(
         out.first(),
-        Some(&Action::Accepted { request_id: "r1".into() }),
+        Some(&Action::Accepted {
+            request_id: "r1".into()
+        }),
         "{out:?}"
     );
     h.advance_to(1000);

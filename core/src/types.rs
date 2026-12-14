@@ -57,8 +57,12 @@ pub enum Event {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
-    Accepted { request_id: String },
-    Rejected { reason: String },
+    Accepted {
+        request_id: String,
+    },
+    Rejected {
+        reason: String,
+    },
     Command {
         request_id: String,
         step: String,
@@ -68,7 +72,10 @@ pub enum Action {
         skipped_inputs: Vec<String>,
     },
     Log(LogRecord),
-    Finished { request_id: String, outcome: Outcome },
+    Finished {
+        request_id: String,
+        outcome: Outcome,
+    },
 }
 
 impl Action {

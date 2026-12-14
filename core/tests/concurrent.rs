@@ -15,7 +15,11 @@ fn interleaved_requests_do_not_interfere() {
     h.send(run(&[], 0));
 
     h.advance_to(50);
-    assert_eq!(h.commands("r1"), vec!["a"], "r2 progress must not advance r1");
+    assert_eq!(
+        h.commands("r1"),
+        vec!["a"],
+        "r2 progress must not advance r1"
+    );
     assert_eq!(h.commands("r2"), vec!["a", "b"]);
     assert_eq!(h.finished("r2"), vec![Outcome::Completed]);
     assert!(h.finished("r1").is_empty());
@@ -80,7 +84,9 @@ fn request_ids_are_predictable() {
 
 #[test]
 fn commands_and_logs_carry_the_created_id() {
-    let mut h = Harness::new(chain_pipeline()).script("a", Some(10)).script("b", Some(10));
+    let mut h = Harness::new(chain_pipeline())
+        .script("a", Some(10))
+        .script("b", Some(10));
     let id = accepted_id(&h.send(run(&[], 0)));
     h.advance_to(1000);
     assert_eq!(h.commands(&id), vec!["a", "b"]);

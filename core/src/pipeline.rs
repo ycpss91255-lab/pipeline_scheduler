@@ -50,14 +50,38 @@ pub(crate) struct StepDef {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PipelineError {
-    DuplicatePipeline { pipeline: String },
-    StepNameShared { step: String, pipelines: Vec<String> },
-    ZeroTimeout { pipeline: String },
-    ZeroStepTimeout { pipeline: String, step: String },
-    DuplicateStep { pipeline: String, step: String },
-    UnknownDependency { pipeline: String, step: String, dependency: String },
-    UnknownOutputStep { pipeline: String, output: String, step: String },
-    Cycle { pipeline: String, steps: Vec<String> },
+    DuplicatePipeline {
+        pipeline: String,
+    },
+    StepNameShared {
+        step: String,
+        pipelines: Vec<String>,
+    },
+    ZeroTimeout {
+        pipeline: String,
+    },
+    ZeroStepTimeout {
+        pipeline: String,
+        step: String,
+    },
+    DuplicateStep {
+        pipeline: String,
+        step: String,
+    },
+    UnknownDependency {
+        pipeline: String,
+        step: String,
+        dependency: String,
+    },
+    UnknownOutputStep {
+        pipeline: String,
+        output: String,
+        step: String,
+    },
+    Cycle {
+        pipeline: String,
+        steps: Vec<String>,
+    },
 }
 
 impl fmt::Display for PipelineError {
@@ -67,25 +91,56 @@ impl fmt::Display for PipelineError {
                 write!(f, "pipeline '{pipeline}' is defined more than once")
             }
             PipelineError::StepNameShared { step, pipelines } => {
-                write!(f, "step '{step}' is used by several pipelines: {}", pipelines.join(", "))
+                write!(
+                    f,
+                    "step '{step}' is used by several pipelines: {}",
+                    pipelines.join(", ")
+                )
             }
             PipelineError::ZeroTimeout { pipeline } => {
-                write!(f, "pipeline '{pipeline}': timeout_ms must be greater than 0")
+                write!(
+                    f,
+                    "pipeline '{pipeline}': timeout_ms must be greater than 0"
+                )
             }
             PipelineError::ZeroStepTimeout { pipeline, step } => {
-                write!(f, "pipeline '{pipeline}': step '{step}' timeout_ms must be greater than 0")
+                write!(
+                    f,
+                    "pipeline '{pipeline}': step '{step}' timeout_ms must be greater than 0"
+                )
             }
             PipelineError::DuplicateStep { pipeline, step } => {
-                write!(f, "pipeline '{pipeline}': step '{step}' is defined more than once")
+                write!(
+                    f,
+                    "pipeline '{pipeline}': step '{step}' is defined more than once"
+                )
             }
-            PipelineError::UnknownDependency { pipeline, step, dependency } => {
-                write!(f, "pipeline '{pipeline}': step '{step}' depends on unknown step '{dependency}'")
+            PipelineError::UnknownDependency {
+                pipeline,
+                step,
+                dependency,
+            } => {
+                write!(
+                    f,
+                    "pipeline '{pipeline}': step '{step}' depends on unknown step '{dependency}'"
+                )
             }
-            PipelineError::UnknownOutputStep { pipeline, output, step } => {
-                write!(f, "pipeline '{pipeline}': output '{output}' is produced by unknown step '{step}'")
+            PipelineError::UnknownOutputStep {
+                pipeline,
+                output,
+                step,
+            } => {
+                write!(
+                    f,
+                    "pipeline '{pipeline}': output '{output}' is produced by unknown step '{step}'"
+                )
             }
             PipelineError::Cycle { pipeline, steps } => {
-                write!(f, "pipeline '{pipeline}': dependency cycle through steps {}", steps.join(", "))
+                write!(
+                    f,
+                    "pipeline '{pipeline}': dependency cycle through steps {}",
+                    steps.join(", ")
+                )
             }
         }
     }
@@ -140,16 +195,24 @@ impl Pipeline {
         let pipeline = || self.name.clone();
         let mut errors = Vec::new();
         if self.timeout_ms == 0 {
-            errors.push(PipelineError::ZeroTimeout { pipeline: pipeline() });
+            errors.push(PipelineError::ZeroTimeout {
+                pipeline: pipeline(),
+            });
         }
         let mut names = BTreeSet::new();
         let mut reported = BTreeSet::new();
         for s in &self.steps {
             if !names.insert(s.name.as_str()) && reported.insert(s.name.as_str()) {
-                errors.push(PipelineError::DuplicateStep { pipeline: pipeline(), step: s.name.clone() });
+                errors.push(PipelineError::DuplicateStep {
+                    pipeline: pipeline(),
+                    step: s.name.clone(),
+                });
             }
             if s.opts.timeout_ms == Some(0) {
-                errors.push(PipelineError::ZeroStepTimeout { pipeline: pipeline(), step: s.name.clone() });
+                errors.push(PipelineError::ZeroStepTimeout {
+                    pipeline: pipeline(),
+                    step: s.name.clone(),
+                });
             }
         }
         for s in &self.steps {
@@ -172,18 +235,20 @@ impl Pipeline {
                 });
             }
         }
-        errors.extend(
-            self.cycles()
-                .into_iter()
-                .map(|steps| PipelineError::Cycle { pipeline: pipeline(), steps }),
-        );
+        errors.extend(self.cycles().into_iter().map(|steps| PipelineError::Cycle {
+            pipeline: pipeline(),
+            steps,
+        }));
         errors
     }
 
     fn cycles(&self) -> Vec<Vec<String>> {
         let mut graph: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
         for s in &self.steps {
-            graph.entry(s.name.as_str()).or_default().extend(s.deps.iter().map(String::as_str));
+            graph
+                .entry(s.name.as_str())
+                .or_default()
+                .extend(s.deps.iter().map(String::as_str));
         }
         let reach = |start: &str| {
             let mut seen = BTreeSet::new();
@@ -195,14 +260,19 @@ impl Pipeline {
             }
             seen
         };
-        let reaches: BTreeMap<&str, BTreeSet<&str>> = graph.keys().map(|&n| (n, reach(n))).collect();
+        let reaches: BTreeMap<&str, BTreeSet<&str>> =
+            graph.keys().map(|&n| (n, reach(n))).collect();
         let mut grouped = BTreeSet::new();
         let mut cycles = Vec::new();
         for (&n, r) in &reaches {
             if !r.contains(n) || grouped.contains(n) {
                 continue;
             }
-            let group: Vec<&str> = r.iter().copied().filter(|&m| reaches[m].contains(n)).collect();
+            let group: Vec<&str> = r
+                .iter()
+                .copied()
+                .filter(|&m| reaches[m].contains(n))
+                .collect();
             grouped.extend(group.iter().copied());
             cycles.push(group.into_iter().map(String::from).collect());
         }
@@ -229,7 +299,11 @@ impl Pipeline {
         let mut needed = BTreeSet::new();
         while let Some(step) = stack.pop() {
             if needed.insert(step.clone()) {
-                stack.extend(self.step_def(&step).into_iter().flat_map(|s| s.deps.iter().cloned()));
+                stack.extend(
+                    self.step_def(&step)
+                        .into_iter()
+                        .flat_map(|s| s.deps.iter().cloned()),
+                );
             }
         }
         Ok(needed)
@@ -248,14 +322,25 @@ impl Pipeline {
         found
     }
 
-    pub(crate) fn undeclared_param<'a>(&self, keys: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
+    pub(crate) fn undeclared_param<'a>(
+        &self,
+        keys: impl IntoIterator<Item = &'a str>,
+    ) -> Option<&'a str> {
         let selector = self.select_by.as_ref().map(|(key, _)| key.as_str());
         keys.into_iter().find(|k| {
-            selector != Some(*k) && !self.steps.iter().any(|s| s.opts.accepts.iter().any(|a| a == k))
+            selector != Some(*k)
+                && !self
+                    .steps
+                    .iter()
+                    .any(|s| s.opts.accepts.iter().any(|a| a == k))
         })
     }
 
-    pub(crate) fn output_outside_branch<'a>(&self, outputs: &'a [String], branch: &str) -> Option<&'a str> {
+    pub(crate) fn output_outside_branch<'a>(
+        &self,
+        outputs: &'a [String],
+        branch: &str,
+    ) -> Option<&'a str> {
         outputs.iter().map(String::as_str).find(|o| {
             self.outputs
                 .get(*o)
@@ -265,7 +350,11 @@ impl Pipeline {
         })
     }
 
-    pub(crate) fn skipped_steps(&self, needed: &BTreeSet<String>, branch: Option<&str>) -> BTreeSet<String> {
+    pub(crate) fn skipped_steps(
+        &self,
+        needed: &BTreeSet<String>,
+        branch: Option<&str>,
+    ) -> BTreeSet<String> {
         let mut skipped: BTreeSet<String> = self
             .steps
             .iter()
@@ -299,26 +388,36 @@ impl Pipeline {
         outputs: &'a [String],
         skipped: &BTreeSet<String>,
     ) -> Option<&'a str> {
-        outputs
-            .iter()
-            .map(String::as_str)
-            .find(|o| {
-                self.outputs
-                    .get(*o)
-                    .and_then(|step| self.step_def(step))
-                    .is_some_and(|s| s.opts.branch.is_none() && skipped.contains(&s.name))
-            })
+        outputs.iter().map(String::as_str).find(|o| {
+            self.outputs
+                .get(*o)
+                .and_then(|step| self.step_def(step))
+                .is_some_and(|s| s.opts.branch.is_none() && skipped.contains(&s.name))
+        })
     }
 
-    pub(crate) fn selected_branch<'a>(&'a self, params: &'a [(String, String)]) -> Result<Option<&'a str>, String> {
+    pub(crate) fn selected_branch<'a>(
+        &'a self,
+        params: &'a [(String, String)],
+    ) -> Result<Option<&'a str>, String> {
         let Some((key, default)) = &self.select_by else {
             return Ok(None);
         };
-        let value = params.iter().find(|(k, _)| k == key).map_or(default.as_str(), |(_, v)| v.as_str());
-        if self.steps.iter().any(|s| s.opts.branch.as_deref() == Some(value)) {
+        let value = params
+            .iter()
+            .find(|(k, _)| k == key)
+            .map_or(default.as_str(), |(_, v)| v.as_str());
+        if self
+            .steps
+            .iter()
+            .any(|s| s.opts.branch.as_deref() == Some(value))
+        {
             Ok(Some(value))
         } else {
-            Err(format!("{key} '{value}' matches no branch of pipeline '{}'", self.name))
+            Err(format!(
+                "{key} '{value}' matches no branch of pipeline '{}'",
+                self.name
+            ))
         }
     }
 }

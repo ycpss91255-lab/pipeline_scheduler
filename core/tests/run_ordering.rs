@@ -7,7 +7,13 @@ use pipeline_scheduler_core::{Action, Mode, StepState};
 fn accepted_then_skipped_logs_then_commands() {
     let mut s = scheduler(fork_pipeline());
     let out = s.handle(run(&["3d"], 0), 0);
-    assert_eq!(out[0], Action::Accepted { request_id: "r1".into() }, "{out:?}");
+    assert_eq!(
+        out[0],
+        Action::Accepted {
+            request_id: "r1".into()
+        },
+        "{out:?}"
+    );
 
     let skipped: Vec<usize> = out
         .iter()
@@ -23,7 +29,10 @@ fn accepted_then_skipped_logs_then_commands() {
         .collect();
     assert_eq!(skipped.len(), 2, "{out:?}");
     assert_eq!(commands.len(), 1, "{out:?}");
-    assert!(skipped.iter().all(|&i| i < commands[0]), "SKIPPED logs before commands: {out:?}");
+    assert!(
+        skipped.iter().all(|&i| i < commands[0]),
+        "SKIPPED logs before commands: {out:?}"
+    );
     assert_eq!(out.len(), 4, "nothing else: {out:?}");
 }
 
@@ -34,7 +43,9 @@ fn zero_deadline_is_not_an_immediate_timeout() {
     assert_eq!(
         out,
         vec![
-            Action::Accepted { request_id: "r1".into() },
+            Action::Accepted {
+                request_id: "r1".into()
+            },
             Action::Command {
                 request_id: "r1".into(),
                 step: "a".into(),

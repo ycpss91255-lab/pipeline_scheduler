@@ -24,16 +24,24 @@ fn valid_pipelines_build() {
 
 #[test]
 fn several_pipelines_build() {
-    let a = Pipeline::new("set_a", 1000).step("src", &[]).step("seg_a", &["src"]);
-    let b = Pipeline::new("set_b", 500).step("cam", &[]).step("seg_b", &["cam"]);
+    let a = Pipeline::new("set_a", 1000)
+        .step("src", &[])
+        .step("seg_a", &["src"]);
+    let b = Pipeline::new("set_b", 500)
+        .step("cam", &[])
+        .step("seg_b", &["cam"]);
     assert!(Scheduler::new(vec![a, b]).is_ok());
 }
 
 #[test]
 fn step_name_shared_across_pipelines_is_an_error() {
     let e = match Scheduler::new(vec![
-        Pipeline::new("set_a", 1000).step("src", &[]).step("seg_a", &["src"]),
-        Pipeline::new("set_b", 500).step("src", &[]).step("seg_b", &["src"]),
+        Pipeline::new("set_a", 1000)
+            .step("src", &[])
+            .step("seg_a", &["src"]),
+        Pipeline::new("set_b", 500)
+            .step("src", &[])
+            .step("seg_b", &["src"]),
     ]) {
         Ok(_) => panic!("a step name used by two pipelines must not build"),
         Err(e) => e,
@@ -46,7 +54,10 @@ fn step_name_shared_across_pipelines_is_an_error() {
         }]
     );
     let msg = e[0].to_string();
-    assert!(msg.contains("src") && msg.contains("set_a") && msg.contains("set_b"), "{msg}");
+    assert!(
+        msg.contains("src") && msg.contains("set_a") && msg.contains("set_b"),
+        "{msg}"
+    );
 }
 
 #[test]
@@ -56,7 +67,12 @@ fn duplicate_pipeline_name() {
         Ok(_) => panic!("two pipelines named set_a must not build"),
         Err(e) => e,
     };
-    assert_eq!(e, vec![PipelineError::DuplicatePipeline { pipeline: "set_a".into() }]);
+    assert_eq!(
+        e,
+        vec![PipelineError::DuplicatePipeline {
+            pipeline: "set_a".into()
+        }]
+    );
     assert!(e[0].to_string().contains("set_a"));
 }
 
@@ -65,10 +81,17 @@ fn dependency_on_unknown_step() {
     let e = errors(pl().step("a", &[]).step("b", &["ghost"]));
     assert_eq!(
         e,
-        vec![PipelineError::UnknownDependency { pipeline: "vis".into(), step: "b".into(), dependency: "ghost".into() }]
+        vec![PipelineError::UnknownDependency {
+            pipeline: "vis".into(),
+            step: "b".into(),
+            dependency: "ghost".into()
+        }]
     );
     let msg = e[0].to_string();
-    assert!(msg.contains('b') && msg.contains("ghost") && msg.contains("vis"), "{msg}");
+    assert!(
+        msg.contains('b') && msg.contains("ghost") && msg.contains("vis"),
+        "{msg}"
+    );
 }
 
 #[test]
@@ -76,24 +99,36 @@ fn output_from_unknown_step() {
     let e = errors(pl().step("a", &[]).output("2d", "ghost"));
     assert_eq!(
         e,
-        vec![PipelineError::UnknownOutputStep { pipeline: "vis".into(), output: "2d".into(), step: "ghost".into() }]
+        vec![PipelineError::UnknownOutputStep {
+            pipeline: "vis".into(),
+            output: "2d".into(),
+            step: "ghost".into()
+        }]
     );
     let msg = e[0].to_string();
-    assert!(msg.contains("2d") && msg.contains("ghost") && msg.contains("vis"), "{msg}");
+    assert!(
+        msg.contains("2d") && msg.contains("ghost") && msg.contains("vis"),
+        "{msg}"
+    );
 }
 
 #[test]
 fn duplicate_step_name() {
     let e = errors(pl().step("a", &[]).step("a", &[]));
-    assert_eq!(e, vec![PipelineError::DuplicateStep { pipeline: "vis".into(), step: "a".into() }]);
+    assert_eq!(
+        e,
+        vec![PipelineError::DuplicateStep {
+            pipeline: "vis".into(),
+            step: "a".into()
+        }]
+    );
     assert!(e[0].to_string().contains("vis"), "{}", e[0]);
 }
 
 #[test]
 fn dependency_cycle() {
     let e = errors(
-        pl()
-            .step("src", &[])
+        pl().step("src", &[])
             .step("a", &["src", "c"])
             .step("b", &["a"])
             .step("c", &["b"]),
@@ -104,39 +139,68 @@ fn dependency_cycle() {
     };
     let mut steps = steps.clone();
     steps.sort();
-    assert_eq!(steps, vec!["a", "b", "c"], "cycle names exactly the steps on it");
+    assert_eq!(
+        steps,
+        vec!["a", "b", "c"],
+        "cycle names exactly the steps on it"
+    );
     assert_eq!(pipeline, "vis");
     let msg = e[0].to_string();
-    assert!(msg.contains('a') && msg.contains('b') && msg.contains('c') && msg.contains("vis"), "{msg}");
+    assert!(
+        msg.contains('a') && msg.contains('b') && msg.contains('c') && msg.contains("vis"),
+        "{msg}"
+    );
 }
 
 #[test]
 fn self_dependency_is_a_cycle() {
     let e = errors(pl().step("a", &["a"]));
-    assert_eq!(e, vec![PipelineError::Cycle { pipeline: "vis".into(), steps: vec!["a".into()] }]);
+    assert_eq!(
+        e,
+        vec![PipelineError::Cycle {
+            pipeline: "vis".into(),
+            steps: vec!["a".into()]
+        }]
+    );
 }
 
 #[test]
 fn all_errors_reported_at_once() {
     let e = errors(
-        pl()
-            .step("a", &[])
+        pl().step("a", &[])
             .step("a", &[])
             .step("b", &["ghost"])
             .step("x", &["y"])
             .step("y", &["x"])
             .output("2d", "nowhere"),
     );
-    assert!(e.contains(&PipelineError::DuplicateStep { pipeline: "vis".into(), step: "a".into() }), "{e:?}");
     assert!(
-        e.contains(&PipelineError::UnknownDependency { pipeline: "vis".into(), step: "b".into(), dependency: "ghost".into() }),
+        e.contains(&PipelineError::DuplicateStep {
+            pipeline: "vis".into(),
+            step: "a".into()
+        }),
         "{e:?}"
     );
     assert!(
-        e.contains(&PipelineError::UnknownOutputStep { pipeline: "vis".into(), output: "2d".into(), step: "nowhere".into() }),
+        e.contains(&PipelineError::UnknownDependency {
+            pipeline: "vis".into(),
+            step: "b".into(),
+            dependency: "ghost".into()
+        }),
         "{e:?}"
     );
-    assert!(e.iter().any(|x| matches!(x, PipelineError::Cycle { .. })), "{e:?}");
+    assert!(
+        e.contains(&PipelineError::UnknownOutputStep {
+            pipeline: "vis".into(),
+            output: "2d".into(),
+            step: "nowhere".into()
+        }),
+        "{e:?}"
+    );
+    assert!(
+        e.iter().any(|x| matches!(x, PipelineError::Cycle { .. })),
+        "{e:?}"
+    );
     assert_eq!(e.len(), 4, "{e:?}");
 }
 
@@ -146,14 +210,28 @@ fn zero_pipeline_timeout_is_an_error() {
         Ok(_) => panic!("timeout_ms = 0 must not build"),
         Err(e) => e,
     };
-    assert_eq!(e, vec![PipelineError::ZeroTimeout { pipeline: "vis".into() }]);
+    assert_eq!(
+        e,
+        vec![PipelineError::ZeroTimeout {
+            pipeline: "vis".into()
+        }]
+    );
     assert!(e[0].to_string().contains("vis"), "{}", e[0]);
 }
 
 #[test]
 fn zero_step_timeout_is_an_error() {
-    let e = errors(pl().step("a", &[]).step_with("b", &["a"], StepOpts::new().timeout_ms(0)));
-    assert_eq!(e, vec![PipelineError::ZeroStepTimeout { pipeline: "vis".into(), step: "b".into() }]);
+    let e = errors(
+        pl().step("a", &[])
+            .step_with("b", &["a"], StepOpts::new().timeout_ms(0)),
+    );
+    assert_eq!(
+        e,
+        vec![PipelineError::ZeroStepTimeout {
+            pipeline: "vis".into(),
+            step: "b".into()
+        }]
+    );
     let msg = e[0].to_string();
     assert!(msg.contains("vis") && msg.contains('b'), "{msg}");
 }
@@ -176,7 +254,10 @@ fn errors_from_several_pipelines_each_name_theirs() {
         "{e:?}"
     );
     assert!(
-        e.contains(&PipelineError::Cycle { pipeline: "set_b".into(), steps: vec!["b".into()] }),
+        e.contains(&PipelineError::Cycle {
+            pipeline: "set_b".into(),
+            steps: vec!["b".into()]
+        }),
         "{e:?}"
     );
     assert_eq!(e.len(), 2, "{e:?}");

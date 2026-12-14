@@ -4,7 +4,9 @@ use common::*;
 use pipeline_scheduler_core::{Outcome, StepState};
 
 fn harness() -> Harness {
-    Harness::new(chain_pipeline()).script("a", Some(10)).script("b", Some(1490))
+    Harness::new(chain_pipeline())
+        .script("a", Some(10))
+        .script("b", Some(1490))
 }
 
 #[test]
@@ -25,9 +27,12 @@ fn deadline_marks_unfinished_steps_timeout() {
 
     assert_eq!(h.finished("r1"), vec![Outcome::TimedOut]);
     let log = h.log("r1");
-    assert!(log.iter().any(|r| r.step == "b" && r.state == StepState::Timeout));
+    assert!(log
+        .iter()
+        .any(|r| r.step == "b" && r.state == StepState::Timeout));
     assert!(
-        log.iter().all(|r| !(r.step == "a" && r.state == StepState::Timeout)),
+        log.iter()
+            .all(|r| !(r.step == "a" && r.state == StepState::Timeout)),
         "a already DONE, must not be marked TIMEOUT"
     );
 }
@@ -51,14 +56,19 @@ fn late_done_after_timeout_is_ignored() {
     let n_actions = h.actions.len();
 
     let out = h.advance_to(3000);
-    assert!(out.is_empty(), "late DONE must not produce actions: {out:?}");
+    assert!(
+        out.is_empty(),
+        "late DONE must not produce actions: {out:?}"
+    );
     assert_eq!(h.actions.len(), n_actions);
     assert_eq!(h.finished("r1"), vec![Outcome::TimedOut]);
 }
 
 #[test]
 fn zero_deadline_uses_pipeline_timeout() {
-    let p = pipeline_scheduler_core::Pipeline::new(P, 300).step("a", &[]).step("b", &["a"]);
+    let p = pipeline_scheduler_core::Pipeline::new(P, 300)
+        .step("a", &[])
+        .step("b", &["a"]);
     let mut h = Harness::new(p).script("a", Some(10)).script("b", None);
     h.advance_to(50);
     h.send(run(&[], 0));
@@ -66,16 +76,24 @@ fn zero_deadline_uses_pipeline_timeout() {
     assert!(h.finished("r1").is_empty());
     h.advance_to(350);
     assert_eq!(h.finished("r1"), vec![Outcome::TimedOut]);
-    assert!(h.log("r1").contains(&rec("r1", "b", StepState::Timeout, 290)));
+    assert!(h
+        .log("r1")
+        .contains(&rec("r1", "b", StepState::Timeout, 290)));
 }
 
 #[test]
 fn explicit_deadline_overrides_pipeline_timeout() {
-    let p = pipeline_scheduler_core::Pipeline::new(P, 300).step("a", &[]).step("b", &["a"]);
+    let p = pipeline_scheduler_core::Pipeline::new(P, 300)
+        .step("a", &[])
+        .step("b", &["a"]);
     let mut h = Harness::new(p).script("a", Some(10)).script("b", Some(490));
     h.send(run(&[], 1000));
     h.advance_to(2000);
-    assert_eq!(h.finished("r1"), vec![Outcome::Completed], "longer than the default is allowed");
+    assert_eq!(
+        h.finished("r1"),
+        vec![Outcome::Completed],
+        "longer than the default is allowed"
+    );
 }
 
 #[test]

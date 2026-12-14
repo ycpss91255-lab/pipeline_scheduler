@@ -51,10 +51,14 @@ fn statuses_after_failure_are_ignored() {
     s.handle(failed("r1", "a", "boom"), 10);
 
     assert!(s.handle(status("r1", "a", StepState::Done), 20).is_empty());
-    assert!(s.handle(status("r1", "b", StepState::Started), 20).is_empty());
+    assert!(s
+        .handle(status("r1", "b", StepState::Started), 20)
+        .is_empty());
     assert!(s.handle(status("r1", "b", StepState::Done), 30).is_empty());
     assert!(s.handle(failed("r1", "a", "again"), 40).is_empty());
-    assert!(s.handle(pipeline_scheduler_core::Event::Tick, 5000).is_empty());
+    assert!(s
+        .handle(pipeline_scheduler_core::Event::Tick, 5000)
+        .is_empty());
 }
 
 #[test]
@@ -74,13 +78,18 @@ fn failure_in_one_branch_stops_downstream() {
     }));
 
     assert!(
-        !out.iter().any(|a| matches!(a, Action::Log(r) if r.step == "seg_b")),
+        !out.iter()
+            .any(|a| matches!(a, Action::Log(r) if r.step == "seg_b")),
         "running sibling gets no record: {out:?}"
     );
     let late = h.advance_to(1000);
     assert!(late.is_empty(), "{late:?}");
     for step in ["cmp", "depth"] {
-        assert_eq!(h.command_count("r1", step), 0, "{step} is downstream of the failure");
+        assert_eq!(
+            h.command_count("r1", step),
+            0,
+            "{step} is downstream of the failure"
+        );
     }
     assert_eq!(h.finished("r1"), vec![Outcome::Failed]);
 }

@@ -28,7 +28,11 @@ fn run_with(params: &[(&str, &str)]) -> Harness {
 }
 
 fn states_of(h: &Harness, step: &str) -> Vec<StepState> {
-    h.log("r1").iter().filter(|r| r.step == step).map(|r| r.state).collect()
+    h.log("r1")
+        .iter()
+        .filter(|r| r.step == step)
+        .map(|r| r.state)
+        .collect()
 }
 
 #[test]
@@ -36,10 +40,21 @@ fn steps_without_branch_always_run() {
     for target in ["box", "point"] {
         let h = run_with(&[("target", target)]);
         for step in ["src", "post"] {
-            assert_eq!(h.command_count("r1", step), 1, "{step} runs when target={target}");
-            assert!(states_of(&h, step).contains(&StepState::Done), "{step} done when target={target}");
+            assert_eq!(
+                h.command_count("r1", step),
+                1,
+                "{step} runs when target={target}"
+            );
+            assert!(
+                states_of(&h, step).contains(&StepState::Done),
+                "{step} done when target={target}"
+            );
         }
-        assert_eq!(h.finished("r1"), vec![Outcome::Completed], "target={target}");
+        assert_eq!(
+            h.finished("r1"),
+            vec![Outcome::Completed],
+            "target={target}"
+        );
     }
 }
 
@@ -81,8 +96,16 @@ fn value_of_no_branch_fails_the_request() {
     );
     let logs = logs_in(&out);
     for step in ["src", "seg_box", "seg_point", "post"] {
-        let states: Vec<_> = logs.iter().filter(|r| r.step == step).map(|r| r.state).collect();
-        assert_eq!(states, vec![StepState::Skipped], "{step} is skipped once: {out:?}");
+        let states: Vec<_> = logs
+            .iter()
+            .filter(|r| r.step == step)
+            .map(|r| r.state)
+            .collect();
+        assert_eq!(
+            states,
+            vec![StepState::Skipped],
+            "{step} is skipped once: {out:?}"
+        );
     }
     assert_eq!(logs.len(), 4, "only the four SKIPPED records: {out:?}");
     assert_eq!(h.sched.next_deadline(), None, "nothing in flight");
@@ -121,7 +144,10 @@ fn branch_steps_receive_the_request_params_unchanged() {
         .collect();
     assert_eq!(
         params,
-        ["src", "seg_point", "post"].iter().map(|s| (s.to_string(), kv(&given))).collect::<Vec<_>>()
+        ["src", "seg_point", "post"]
+            .iter()
+            .map(|s| (s.to_string(), kv(&given)))
+            .collect::<Vec<_>>()
     );
 }
 
