@@ -11,5 +11,5 @@ while (($# > 0)) && [[ $1 != -- ]]; do
 done
 shift
 
-exec docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/work" -w /work \
+exec docker run --rm --ipc private -u "$(id -u):$(id -g)" -v "$PWD:/work" -w /work \
   -e HOME=/tmp "${opts[@]}" "$image" "$@"
