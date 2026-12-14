@@ -61,7 +61,10 @@ impl State {
             match action {
                 Action::Command { .. } => self.publish_command(action),
                 Action::Log(record) => self.record(record),
-                Action::Finished { request_id, outcome } => {
+                Action::Finished {
+                    request_id,
+                    outcome,
+                } => {
                     log_info!(&self.logger, "request {request_id} finished: {outcome:?}");
                 }
                 Action::Accepted { .. } | Action::Rejected { .. } => {}
@@ -71,17 +74,26 @@ impl State {
     }
 
     fn publish_command(&self, action: &Action) {
-        let Some(cmd) = step_command(action) else { return };
+        let Some(cmd) = step_command(action) else {
+            return;
+        };
         let msg = StepCommandMsg {
             request_id: cmd.request_id,
             step: cmd.step,
             mode: cmd.mode,
-            params: cmd.params.into_iter().map(|(key, value)| KeyValue { key, value }).collect(),
+            params: cmd
+                .params
+                .into_iter()
+                .map(|(key, value)| KeyValue { key, value })
+                .collect(),
             timeout_ms: cmd.timeout_ms,
             skipped_inputs: cmd.skipped_inputs,
         };
         if let Err(e) = self.command_pub.publish(msg) {
-            log_error!(self.logger.throttle(ERROR_THROTTLE), "step_command: publish failed: {e}");
+            log_error!(
+                self.logger.throttle(ERROR_THROTTLE),
+                "step_command: publish failed: {e}"
+            );
         }
     }
 
@@ -93,8 +105,14 @@ impl State {
             .or_else(|| self.step_pipelines.get(&record.step).map(String::as_str))
             .unwrap_or_default();
         let line = LogLine::new(record, pipeline, stamp);
-        if let Err(e) = line.write_to(&mut self.log_file).and_then(|()| self.log_file.flush()) {
-            log_error!(self.logger.throttle(ERROR_THROTTLE), "action log file: write failed: {e}");
+        if let Err(e) = line
+            .write_to(&mut self.log_file)
+            .and_then(|()| self.log_file.flush())
+        {
+            log_error!(
+                self.logger.throttle(ERROR_THROTTLE),
+                "action log file: write failed: {e}"
+            );
         }
         let s = step_status(record, stamp);
         let mut msg = StepStatusMsg::default();
@@ -106,7 +124,10 @@ impl State {
         msg.stamp.sec = s.stamp.sec;
         msg.stamp.nanosec = s.stamp.nanosec;
         if let Err(e) = self.action_log_pub.publish(msg) {
-            log_error!(self.logger.throttle(ERROR_THROTTLE), "action_log: publish failed: {e}");
+            log_error!(
+                self.logger.throttle(ERROR_THROTTLE),
+                "action_log: publish failed: {e}"
+            );
         }
     }
 
@@ -116,7 +137,11 @@ impl State {
             pipeline: req.pipeline,
             outputs: req.outputs,
             deadline_ms: u64::from(req.deadline_ms),
-            params: req.params.into_iter().map(|kv| (kv.key, kv.value)).collect(),
+            params: req
+                .params
+                .into_iter()
+                .map(|kv| (kv.key, kv.value))
+                .collect(),
         };
         let now = self.now_ms();
         let actions = self.scheduler.handle(Event::Run(run), now);
@@ -135,11 +160,20 @@ impl State {
         let state = match state_from_code(msg.state) {
             Ok(s) => s,
             Err(e) => {
-                log_warn!(&self.logger, "step_status from step '{}': {e}; ignored", msg.step);
+                log_warn!(
+                    &self.logger,
+                    "step_status from step '{}': {e}; ignored",
+                    msg.step
+                );
                 return;
             }
         };
-        let status = StepStatus { request_id: msg.request_id, step: msg.step, state, detail: msg.detail };
+        let status = StepStatus {
+            request_id: msg.request_id,
+            step: msg.step,
+            state,
+            detail: msg.detail,
+        };
         let now = self.now_ms();
         let actions = self.scheduler.handle(Event::Status(status), now);
         self.apply(&actions);
@@ -174,19 +208,28 @@ impl State {
 }
 
 fn wall_stamp() -> Stamp {
-    let d = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
-    Stamp { sec: i32::try_from(d.as_secs()).unwrap_or(i32::MAX), nanosec: d.subsec_nanos() }
+    let d = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    Stamp {
+        sec: i32::try_from(d.as_secs()).unwrap_or(i32::MAX),
+        nanosec: d.subsec_nanos(),
+    }
 }
 
 fn profile(depth: u32) -> QoSProfile {
-    QoSProfile::topics_default().reliable().volatile().keep_last(depth)
+    QoSProfile::topics_default()
+        .reliable()
+        .volatile()
+        .keep_last(depth)
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let context = Context::default_from_env()?;
     let mut executor = context.create_basic_executor();
-    let node = executor
-        .create_node(NODE_NAME.arguments(pipeline_scheduler::params::cli_param_args(std::env::args())))?;
+    let node = executor.create_node(
+        NODE_NAME.arguments(pipeline_scheduler::params::cli_param_args(std::env::args())),
+    )?;
     let mut readiness = pipeline_scheduler::ready::Readiness::begin(&node)?;
 
     let configs = node
@@ -204,7 +247,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let tick_ms = u64::try_from(tick.get())
         .ok()
         .filter(|t| *t >= 1)
-        .ok_or_else(|| format!("parameter '{TICK_PARAM}': invalid value {} (expected an integer >= 1)", tick.get()))?;
+        .ok_or_else(|| {
+            format!(
+                "parameter '{TICK_PARAM}': invalid value {} (expected an integer >= 1)",
+                tick.get()
+            )
+        })?;
 
     let config_files: Vec<PathBuf> = configs.get().iter().map(|p| PathBuf::from(&**p)).collect();
     let ns = node.namespace();
@@ -223,7 +271,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let log_path = PathBuf::from(&*log_path.get());
     if let Some(dir) = log_path.parent().filter(|d| !d.as_os_str().is_empty()) {
-        fs::create_dir_all(dir).map_err(|e| format!("parameter '{LOG_PATH_PARAM}': {}: {e}", dir.display()))?;
+        fs::create_dir_all(dir)
+            .map_err(|e| format!("parameter '{LOG_PATH_PARAM}': {}: {e}", dir.display()))?;
     }
     let log_file = OpenOptions::new()
         .create(true)
@@ -232,15 +281,23 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|e| format!("parameter '{LOG_PATH_PARAM}': {}: {e}", log_path.display()))?;
 
     let command_pub = node.create_publisher::<StepCommandMsg>("~/step_command".qos(profile(10)))?;
-    let action_log_pub = node.create_publisher::<StepStatusMsg>("~/action_log".qos(profile(100)))?;
-    let wiring_qos = QoSProfile::topics_default().reliable().transient_local().keep_last(1);
+    let action_log_pub =
+        node.create_publisher::<StepStatusMsg>("~/action_log".qos(profile(100)))?;
+    let wiring_qos = QoSProfile::topics_default()
+        .reliable()
+        .transient_local()
+        .keep_last(1);
     let wiring_pub = node.create_publisher::<Wiring>("~/wiring".qos(wiring_qos))?;
 
     let entries = loaded
         .configs
         .iter()
         .flat_map(|c| wiring_table(c, &ns))
-        .map(|e| WiringEntry { step: e.step, port: e.port, topic: e.topic })
+        .map(|e| WiringEntry {
+            step: e.step,
+            port: e.port,
+            topic: e.topic,
+        })
         .collect();
     let mut wiring = Wiring::default();
     wiring.entries = entries;
@@ -251,7 +308,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .iter()
         .flat_map(|c| c.steps.iter().map(|s| (s.name.clone(), c.name.clone())))
         .collect();
-    let realtime = loaded.configs.iter().flat_map(|c| &c.steps).any(|s| s.mode == Mode::Realtime);
+    let realtime = loaded
+        .configs
+        .iter()
+        .flat_map(|c| &c.steps)
+        .any(|s| s.mode == Mode::Realtime);
     let steps = if realtime { step_pipelines.len() } else { 0 };
 
     let state = Arc::new(Mutex::new(State {
@@ -276,9 +337,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     state.lock().unwrap().status_topic = status_sub.topic_name();
     let s = Arc::clone(&state);
-    let _run_srv = node.create_service::<Run, _>("~/run", move |req: Run_Request| s.lock().unwrap().on_run(req))?;
+    let _run_srv = node.create_service::<Run, _>("~/run", move |req: Run_Request| {
+        s.lock().unwrap().on_run(req)
+    })?;
     let s = Arc::clone(&state);
-    let _timer = node.create_timer_repeating(Duration::from_millis(tick_ms), move || s.lock().unwrap().on_tick())?;
+    let _timer = node.create_timer_repeating(Duration::from_millis(tick_ms), move || {
+        s.lock().unwrap().on_tick()
+    })?;
 
     pipeline_scheduler::shutdown::halt_on_signals(executor.commands().clone())?;
     readiness.ready()?;

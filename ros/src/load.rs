@@ -16,7 +16,9 @@ pub fn load(config_files: &[PathBuf], ns: &str) -> Result<Loaded, Vec<String>> {
     let mut configs = Vec::new();
     let mut found: Vec<(PathBuf, ModuleSpec)> = Vec::new();
     for file in config_files {
-        let config = match read(file).and_then(|t| PipelineConfig::from_toml_str(&t).map_err(|e| e.to_string())) {
+        let config = match read(file)
+            .and_then(|t| PipelineConfig::from_toml_str(&t).map_err(|e| e.to_string()))
+        {
             Ok(c) => c,
             Err(e) => {
                 errors.push(format!("config {}: {e}", file.display()));
@@ -25,7 +27,8 @@ pub fn load(config_files: &[PathBuf], ns: &str) -> Result<Loaded, Vec<String>> {
         };
         for dir in module_dirs(file, &config) {
             let path = dir.join("module.toml");
-            match read(&path).and_then(|t| ModuleSpec::from_toml_str(&t).map_err(|e| e.to_string())) {
+            match read(&path).and_then(|t| ModuleSpec::from_toml_str(&t).map_err(|e| e.to_string()))
+            {
                 Ok(spec) => found.push((dir, spec)),
                 Err(e) => errors.push(format!("module {}: {e}", path.display())),
             }
@@ -43,7 +46,11 @@ pub fn load(config_files: &[PathBuf], ns: &str) -> Result<Loaded, Vec<String>> {
         return Err(errors);
     }
     match build_scheduler(&configs, &modules, ns) {
-        Ok((scheduler, warnings)) => Ok(Loaded { configs, scheduler, warnings }),
+        Ok((scheduler, warnings)) => Ok(Loaded {
+            configs,
+            scheduler,
+            warnings,
+        }),
         Err(report) => Err(report.errors.iter().map(ToString::to_string).collect()),
     }
 }
