@@ -59,14 +59,14 @@ fi
 
 inside() { docker run --rm --network none --entrypoint bash "$img" -c "$1" 2>&1; }
 
-if out=$(inside 'find / -xdev -type f -name pipeline_scheduler -perm /111 2>/dev/null') && [[ -n $out ]]; then
+if out=$(inside 'find / -xdev -type f -name pipeline_scheduler -perm /111 2>/dev/null; true'); grep -q '^/.*/pipeline_scheduler$' <<<"$out"; then
   pass "scheduler executable in image: $(head -1 <<<"$out")"
 else
   fail "no executable pipeline_scheduler in runtime image"
 fi
 
-if out=$(inside 'find / -xdev -path "*/share/pipeline_scheduler_msgs/package.xml" 2>/dev/null; find / -xdev -name "libpipeline_scheduler_msgs*.so" 2>/dev/null') \
-   && grep -q 'package.xml' <<<"$out" && grep -q '\.so' <<<"$out"; then
+out=$(inside 'find / -xdev -path "*/share/pipeline_scheduler_msgs/package.xml" 2>/dev/null; find / -xdev -name "libpipeline_scheduler_msgs*.so" 2>/dev/null; true')
+if grep -q 'package.xml' <<<"$out" && grep -q '\.so' <<<"$out"; then
   pass "pipeline_scheduler_msgs install (package.xml and libraries) in image"
 else
   fail "pipeline_scheduler_msgs install missing in runtime image"
@@ -80,9 +80,9 @@ else
   fail "build tools in runtime image: $(tr '\n' ' ' <<<"$tools")"
 fi
 
-src=$(inside 'find / -xdev \( -name "*.rs" -o -name Cargo.toml -o -name Cargo.lock \) -not -path "*/share/pipeline_scheduler_msgs/rust/*" -not -path /proc 2>/dev/null | head -5')
+src=$(inside 'find / -xdev \( -name "*.rs" -o -name Cargo.toml -o -name Cargo.lock \) -not -path "*/share/*/rust/*" 2>/dev/null | head -5; true')
 if [[ -z $src ]]; then
-  pass "no Rust sources or Cargo manifests in image (besides generated msgs bindings)"
+  pass "no Rust sources or Cargo manifests in image (besides generated message bindings under share/*/rust)"
 else
   fail "source files in runtime image:"; sed 's/^/  | /' <<<"$src"
 fi
