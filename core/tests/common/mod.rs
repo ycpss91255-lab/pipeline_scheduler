@@ -202,7 +202,7 @@ impl Harness {
                 Action::Finished {
                     request_id: r,
                     outcome,
-                } if r == request_id => Some(outcome.clone()),
+                } if r == request_id => Some(*outcome),
                 _ => None,
             })
             .collect()
