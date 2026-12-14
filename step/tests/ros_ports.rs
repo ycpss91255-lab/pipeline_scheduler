@@ -143,3 +143,25 @@ fn port_names_stay_unique_across_input_kinds() {
         .expect("latest input 'prompt' after output 'prompt' must be rejected");
     assert!(err.to_string().contains("prompt"), "error names the port: {err}");
 }
+
+#[test]
+fn nodes_built_on_many_threads_at_once_do_not_crash_the_process() {
+    let workers: Vec<_> = (0..16)
+        .map(|t| {
+            std::thread::spawn(move || {
+                for i in 0..60 {
+                    let (_ex, node) = node(&format!("concurrent_{t}_{i}"));
+                    let step = StepNode::new(&node).expect("StepNode");
+                    step.input::<StringMsg, _>("in", "/t/h/in", QOS_PROFILE_DEFAULT, |_m: StringMsg| {})
+                        .expect("input 'in'");
+                    let _out = step
+                        .output::<StringMsg>("out", "/t/h/out", QOS_PROFILE_DEFAULT)
+                        .expect("output 'out'");
+                }
+            })
+        })
+        .collect();
+    for worker in workers {
+        worker.join().expect("worker thread");
+    }
+}
