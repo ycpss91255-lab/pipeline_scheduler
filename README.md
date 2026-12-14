@@ -92,7 +92,7 @@ ros2 run pipeline_scheduler pipeline_scheduler --ros-args -r __ns:=/vision \
 docker run --rm --network host \
   -v "$PWD/config/pipeline_scheduler.param.yaml:/params/pipeline_scheduler.param.yaml:ro" \
   -v "<pipeline config 目錄>:/config:ro" \
-  local/pipeline_scheduler:runtime \
+  <DOCKER_HUB_USER>/pipeline_scheduler:runtime \
   pipeline_scheduler --ros-args -r __ns:=/vision \
     --params-file /params/pipeline_scheduler.param.yaml --params-file <部署參數檔>
 ```
