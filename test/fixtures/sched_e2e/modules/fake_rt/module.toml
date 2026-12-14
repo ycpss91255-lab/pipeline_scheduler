@@ -1,0 +1,6 @@
+[module]
+name = "fake_rt"
+
+[[outputs]]
+port = "out"
+type = "std_msgs/msg/String"

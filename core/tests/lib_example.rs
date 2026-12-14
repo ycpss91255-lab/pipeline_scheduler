@@ -13,7 +13,7 @@ fn two_step_pipeline_runs_to_completion() {
     let out = s.handle(Event::Run(run), 0);
     assert_eq!(out[0], Action::Accepted { request_id: "r1".into() });
     assert!(out.contains(&Action::Command {
-        request_id: "r1".into(), step: "a".into(), mode: Mode::Once, params, timeout_ms: 1000,
+        request_id: "r1".into(), step: "a".into(), mode: Mode::Once, params, timeout_ms: 1000, skipped_inputs: vec![],
     }));
     assert_eq!(s.next_deadline(), Some(1000));
 

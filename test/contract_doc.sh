@@ -135,6 +135,8 @@ rule_check "branch step depending on another branch is an error" \
   '分支' '依賴' 'wire' 'after' '另一|其他|不同' '錯誤'
 rule_check "realtime step with branch is an error" \
   'realtime' '`branch`' '錯誤'
+rule_check "requested output outside the selected branch is rejected" \
+  'output' '選到的分支' '拒絕'
 if grep -qE "$(word_re skipped_inputs)" <<<"$ch5"; then
   pass "chapter 5 documents skipped_inputs (ONCE does not wait for those ports)"
 else

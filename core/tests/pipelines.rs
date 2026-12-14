@@ -12,7 +12,7 @@ fn two() -> Scheduler {
 }
 
 fn cmd(id: &str, step: &str, timeout_ms: u64) -> Action {
-    Action::Command { request_id: id.into(), step: step.into(), mode: Mode::Once, params: vec![], timeout_ms }
+    Action::Command { request_id: id.into(), step: step.into(), mode: Mode::Once, params: vec![], timeout_ms, skipped_inputs: vec![] }
 }
 
 #[test]
