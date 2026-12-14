@@ -8,6 +8,11 @@ default:
 
 test: test-comments test-rust test-msgs test-doc test-ci test-ros
 
+lint:
+    docker run --rm -u "$(id -u):$(id -g)" -v "{{ws}}:/work" -w /work \
+      -e CARGO_HOME=/work/.cargo-home \
+      {{rust_image}} bash script/local/lint.sh
+
 test-comments:
     docker run --rm -u "$(id -u):$(id -g)" -v "{{ws}}:/work" -w /work \
       {{rust_image}} bash test/no_comments.sh

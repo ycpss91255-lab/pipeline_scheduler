@@ -27,9 +27,21 @@ fn harness() -> Harness {
 fn assert_rejected_for(out: &[Action], output: &str, branch: &str) {
     let reasons = rejections(out);
     assert_eq!(reasons.len(), 1, "{out:?}");
-    assert!(reasons[0].contains(output), "reason names the output '{output}': {}", reasons[0]);
-    assert!(reasons[0].contains(branch), "reason names the selected branch '{branch}': {}", reasons[0]);
-    assert_eq!(out.len(), 1, "only the rejection, nothing accepted, logged or commanded: {out:?}");
+    assert!(
+        reasons[0].contains(output),
+        "reason names the output '{output}': {}",
+        reasons[0]
+    );
+    assert!(
+        reasons[0].contains(branch),
+        "reason names the selected branch '{branch}': {}",
+        reasons[0]
+    );
+    assert_eq!(
+        out.len(),
+        1,
+        "only the rejection, nothing accepted, logged or commanded: {out:?}"
+    );
 }
 
 #[test]
@@ -49,7 +61,12 @@ fn output_of_unselected_branch_is_rejected_when_default_branch_is_used() {
 #[test]
 fn any_requested_output_outside_selected_branch_rejects_the_request() {
     let mut h = harness();
-    let out = h.send(run_on(P, &["result", "box_mask"], 0, &[("target", "point")]));
+    let out = h.send(run_on(
+        P,
+        &["result", "box_mask"],
+        0,
+        &[("target", "point")],
+    ));
     assert_rejected_for(&out, "box_mask", "point");
 }
 
@@ -91,6 +108,10 @@ fn outputs_outside_any_branch_run_as_usual() {
         assert!(rejections(&out).is_empty(), "params={params:?}: {out:?}");
         accepted_id(&out);
         h.advance_to(1000);
-        assert_eq!(h.finished("r1"), vec![Outcome::Completed], "params={params:?}");
+        assert_eq!(
+            h.finished("r1"),
+            vec![Outcome::Completed],
+            "params={params:?}"
+        );
     }
 }

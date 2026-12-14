@@ -20,7 +20,13 @@ fn toml_blocks(doc: &str) -> Vec<Block> {
             None => {
                 if let Some(info) = trimmed.strip_prefix("```") {
                     let lang = info.split_whitespace().next().unwrap_or("");
-                    current = Some((lang == "toml", Block { line: i + 1, text: String::new() }));
+                    current = Some((
+                        lang == "toml",
+                        Block {
+                            line: i + 1,
+                            text: String::new(),
+                        },
+                    ));
                 }
             }
             Some((is_toml, mut b)) => {
@@ -45,18 +51,30 @@ fn has_table(text: &str, table: &str) -> bool {
 }
 
 fn module_blocks(doc: &str) -> Vec<Block> {
-    toml_blocks(doc).into_iter().filter(|b| has_table(&b.text, "[module]")).collect()
+    toml_blocks(doc)
+        .into_iter()
+        .filter(|b| has_table(&b.text, "[module]"))
+        .collect()
 }
 
 fn config_blocks(doc: &str) -> Vec<Block> {
-    toml_blocks(doc).into_iter().filter(|b| has_table(&b.text, "[pipeline]")).collect()
+    toml_blocks(doc)
+        .into_iter()
+        .filter(|b| has_table(&b.text, "[pipeline]"))
+        .collect()
 }
 
 #[test]
 fn doc_has_module_and_config_examples() {
     let doc = doc();
-    assert!(!module_blocks(&doc).is_empty(), "{DOC}: no ```toml block with [module]");
-    assert!(!config_blocks(&doc).is_empty(), "{DOC}: no ```toml block with [pipeline]");
+    assert!(
+        !module_blocks(&doc).is_empty(),
+        "{DOC}: no ```toml block with [module]"
+    );
+    assert!(
+        !config_blocks(&doc).is_empty(),
+        "{DOC}: no ```toml block with [pipeline]"
+    );
 }
 
 #[test]
@@ -96,14 +114,19 @@ fn at_least_one_complete_example_passes_check_wiring() {
         .collect();
     let mut report = Vec::new();
     for b in config_blocks(&doc) {
-        let Ok(cfg) = PipelineConfig::from_toml_str(&b.text) else { continue };
+        let Ok(cfg) = PipelineConfig::from_toml_str(&b.text) else {
+            continue;
+        };
         match check_wiring(&cfg, &modules) {
             Ok(()) => return,
             Err(errs) => report.push(format!(
                 "{DOC}:{} ({}):\n  {}",
                 b.line,
                 cfg.name,
-                errs.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n  ")
+                errs.iter()
+                    .map(|e| e.to_string())
+                    .collect::<Vec<_>>()
+                    .join("\n  ")
             )),
         }
     }

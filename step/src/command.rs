@@ -98,8 +98,12 @@ impl Dispatcher {
                 handled(action, vec![started])
             }
             Mode::Continuous => {
-                let mut statuses: Vec<Status> =
-                    self.continuous.take().map(|old| old.done(now)).into_iter().collect();
+                let mut statuses: Vec<Status> = self
+                    .continuous
+                    .take()
+                    .map(|old| old.done(now))
+                    .into_iter()
+                    .collect();
                 let (run, started) = StepRun::start(&cmd.request_id, &self.step, now);
                 self.continuous = Some(run);
                 statuses.push(started);
@@ -117,7 +121,10 @@ impl Dispatcher {
     }
 
     pub fn finish(&mut self, request_id: &str, outcome: Outcome, now: Duration) -> Option<Status> {
-        let i = self.once.iter().position(|r| r.request_id() == request_id)?;
+        let i = self
+            .once
+            .iter()
+            .position(|r| r.request_id() == request_id)?;
         let run = self.once.remove(i);
         Some(match outcome {
             Outcome::Done => run.done(now),

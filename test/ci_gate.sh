@@ -55,22 +55,23 @@ elif not branches or "main" not in branches:
 else:
     ok(f"{f}: on.push.branches includes main")
 
-def runs_just_test(script):
+def runs_just(script, recipe):
     for line in str(script).splitlines():
         try:
             toks = shlex.split(line, comments=True)
         except ValueError:
             toks = line.split()
         for i in range(len(toks) - 1):
-            if toks[i] == "just" and toks[i + 1] == "test":
+            if toks[i] == "just" and toks[i + 1] == recipe:
                 return True
     return False
 
 steps = job.get("steps") or [] if isinstance(job, dict) else []
-if any(isinstance(s, dict) and "run" in s and runs_just_test(s["run"]) for s in steps):
-    ok(f"{f}: job `gate` runs `just test`")
-else:
-    fail(f"{f}: no step of job `gate` runs `just test`")
+for recipe in ("test", "lint"):
+    if any(isinstance(s, dict) and "run" in s and runs_just(s["run"], recipe) for s in steps):
+        ok(f"{f}: job `gate` runs `just {recipe}`")
+    else:
+        fail(f"{f}: no step of job `gate` runs `just {recipe}`")
 
 if fails:
     print(f"ci_gate: {len(fails)} check(s) failed")

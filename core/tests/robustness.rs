@@ -14,7 +14,9 @@ fn status_for_unknown_request_is_ignored() {
 
 #[test]
 fn status_for_unknown_step_is_ignored() {
-    let mut h = Harness::new(chain_pipeline()).script("a", Some(10)).script("b", Some(10));
+    let mut h = Harness::new(chain_pipeline())
+        .script("a", Some(10))
+        .script("b", Some(10));
     h.send(run(&[], 0));
     let out = h.send(status("r1", "ghost", StepState::Done));
     assert!(out.is_empty(), "{out:?}");
@@ -25,7 +27,9 @@ fn status_for_unknown_step_is_ignored() {
 
 #[test]
 fn status_after_completion_is_ignored() {
-    let mut h = Harness::new(chain_pipeline()).script("a", Some(10)).script("b", Some(10));
+    let mut h = Harness::new(chain_pipeline())
+        .script("a", Some(10))
+        .script("b", Some(10));
     h.send(run(&[], 0));
     h.advance_to(100);
     assert_eq!(h.finished("r1"), vec![Outcome::Completed]);
@@ -37,5 +41,7 @@ fn status_after_completion_is_ignored() {
 fn tick_with_nothing_running_is_harmless() {
     let mut s = scheduler(chain_pipeline());
     assert!(s.handle(pipeline_scheduler_core::Event::Tick, 0).is_empty());
-    assert!(s.handle(pipeline_scheduler_core::Event::Tick, u64::MAX).is_empty());
+    assert!(s
+        .handle(pipeline_scheduler_core::Event::Tick, u64::MAX)
+        .is_empty());
 }

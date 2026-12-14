@@ -16,7 +16,10 @@ fn line(step: &str, state: StepState, duration_ms: u64, detail: &str) -> LogLine
     LogLine::new(
         &record(step, state, duration_ms, detail),
         "vis",
-        Stamp { sec: 1_796_745_600, nanosec: 250_000_000 },
+        Stamp {
+            sec: 1_796_745_600,
+            nanosec: 250_000_000,
+        },
     )
 }
 
@@ -29,7 +32,13 @@ fn line_carries_the_record_pipeline_and_stamp() {
     assert_eq!(l.state, StepState::Done);
     assert_eq!(l.duration_ms, 42);
     assert_eq!(l.detail, "");
-    assert_eq!(l.stamp, Stamp { sec: 1_796_745_600, nanosec: 250_000_000 });
+    assert_eq!(
+        l.stamp,
+        Stamp {
+            sec: 1_796_745_600,
+            nanosec: 250_000_000
+        }
+    );
 }
 
 #[test]
@@ -90,7 +99,10 @@ fn written_lines_end_with_newline_and_parse_line_by_line() {
     }
     let text = String::from_utf8(out).expect("utf-8");
     assert!(text.ends_with('\n'));
-    let back: Vec<LogLine> = text.lines().map(|t| LogLine::parse(t).expect("parse")).collect();
+    let back: Vec<LogLine> = text
+        .lines()
+        .map(|t| LogLine::parse(t).expect("parse"))
+        .collect();
     assert_eq!(back, lines);
 }
 
@@ -98,6 +110,8 @@ fn written_lines_end_with_newline_and_parse_line_by_line() {
 fn invalid_lines_are_errors() {
     assert!(LogLine::parse("not json").is_err());
     assert!(LogLine::parse(r#"{"request_id":"r1"}"#).is_err());
-    let bad_state = line("s", StepState::Done, 0, "").to_json().replace("DONE", "FINISHED");
+    let bad_state = line("s", StepState::Done, 0, "")
+        .to_json()
+        .replace("DONE", "FINISHED");
     assert!(LogLine::parse(&bad_state).is_err());
 }

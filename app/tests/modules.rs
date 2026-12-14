@@ -4,7 +4,11 @@ use pipeline_scheduler_app::{collect_modules, module_dirs, StartupError};
 use pipeline_scheduler_contract::{ModuleSpec, PipelineConfig};
 
 fn config(paths: &[&str]) -> PipelineConfig {
-    let list = paths.iter().map(|p| format!("{p:?}")).collect::<Vec<_>>().join(", ");
+    let list = paths
+        .iter()
+        .map(|p| format!("{p:?}"))
+        .collect::<Vec<_>>()
+        .join(", ");
     PipelineConfig::from_toml_str(&format!(
         r#"
         [pipeline]
@@ -24,7 +28,10 @@ fn module(name: &str) -> ModuleSpec {
 }
 
 fn found(entries: &[(&str, &str)]) -> Vec<(PathBuf, ModuleSpec)> {
-    entries.iter().map(|(dir, name)| (PathBuf::from(dir), module(name))).collect()
+    entries
+        .iter()
+        .map(|(dir, name)| (PathBuf::from(dir), module(name)))
+        .collect()
 }
 
 fn names(modules: &[ModuleSpec]) -> Vec<&str> {
@@ -33,13 +40,25 @@ fn names(modules: &[ModuleSpec]) -> Vec<&str> {
 
 #[test]
 fn module_dirs_are_relative_to_the_config_file() {
-    let dirs = module_dirs(Path::new("/work/cfg/vision.toml"), &config(&["modules/cam", "../shared/seg"]));
-    assert_eq!(dirs, vec![PathBuf::from("/work/cfg/modules/cam"), PathBuf::from("/work/cfg/../shared/seg")]);
+    let dirs = module_dirs(
+        Path::new("/work/cfg/vision.toml"),
+        &config(&["modules/cam", "../shared/seg"]),
+    );
+    assert_eq!(
+        dirs,
+        vec![
+            PathBuf::from("/work/cfg/modules/cam"),
+            PathBuf::from("/work/cfg/../shared/seg")
+        ]
+    );
 }
 
 #[test]
 fn absolute_module_dir_is_kept() {
-    let dirs = module_dirs(Path::new("/work/cfg/vision.toml"), &config(&["/opt/modules/cam"]));
+    let dirs = module_dirs(
+        Path::new("/work/cfg/vision.toml"),
+        &config(&["/opt/modules/cam"]),
+    );
     assert_eq!(dirs, vec![PathBuf::from("/opt/modules/cam")]);
 }
 
@@ -50,21 +69,30 @@ fn config_without_modules_has_no_dirs() {
 
 #[test]
 fn distinct_modules_are_all_kept_in_order() {
-    let modules = collect_modules(&found(&[("/m/cam", "cam"), ("/m/seg", "seg")])).expect("no duplicate");
+    let modules =
+        collect_modules(&found(&[("/m/cam", "cam"), ("/m/seg", "seg")])).expect("no duplicate");
     assert_eq!(names(&modules), vec!["cam", "seg"]);
 }
 
 #[test]
 fn same_directory_from_several_configs_is_loaded_once() {
-    let modules =
-        collect_modules(&found(&[("/m/cam", "cam"), ("/m/seg", "seg"), ("/m/cam", "cam")])).expect("no duplicate");
+    let modules = collect_modules(&found(&[
+        ("/m/cam", "cam"),
+        ("/m/seg", "seg"),
+        ("/m/cam", "cam"),
+    ]))
+    .expect("no duplicate");
     assert_eq!(names(&modules), vec!["cam", "seg"]);
 }
 
 #[test]
 fn same_module_name_in_two_directories_is_an_error() {
-    let errors = collect_modules(&found(&[("/a/cam", "cam"), ("/m/seg", "seg"), ("/b/cam", "cam")]))
-        .expect_err("duplicate module name");
+    let errors = collect_modules(&found(&[
+        ("/a/cam", "cam"),
+        ("/m/seg", "seg"),
+        ("/b/cam", "cam"),
+    ]))
+    .expect_err("duplicate module name");
     assert_eq!(
         errors,
         vec![StartupError::DuplicateModule {
@@ -90,7 +118,11 @@ fn every_duplicate_module_is_reported_once_with_all_its_paths() {
         vec![
             StartupError::DuplicateModule {
                 module: "cam".into(),
-                paths: vec![PathBuf::from("/a/cam"), PathBuf::from("/b/cam"), PathBuf::from("/c/cam")],
+                paths: vec![
+                    PathBuf::from("/a/cam"),
+                    PathBuf::from("/b/cam"),
+                    PathBuf::from("/c/cam")
+                ],
             },
             StartupError::DuplicateModule {
                 module: "seg".into(),
@@ -102,7 +134,11 @@ fn every_duplicate_module_is_reported_once_with_all_its_paths() {
 
 #[test]
 fn duplicate_module_error_lists_both_paths() {
-    let errors = collect_modules(&found(&[("/a/cam", "cam"), ("/b/cam", "cam")])).expect_err("duplicate");
+    let errors =
+        collect_modules(&found(&[("/a/cam", "cam"), ("/b/cam", "cam")])).expect_err("duplicate");
     let text = errors[0].to_string();
-    assert!(text.contains("cam") && text.contains("/a/cam") && text.contains("/b/cam"), "{text}");
+    assert!(
+        text.contains("cam") && text.contains("/a/cam") && text.contains("/b/cam"),
+        "{text}"
+    );
 }

@@ -4,11 +4,11 @@ use std::fmt;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
-use rclrs::{
-    log_error, IntoPrimitiveOptions, MandatoryParameter, Node, Publisher, QoSProfile,
-    RclrsError, Subscription, Timer, QOS_PROFILE_DEFAULT,
-};
 use rclrs::rosidl_runtime_rs::Message;
+use rclrs::{
+    log_error, IntoPrimitiveOptions, MandatoryParameter, Node, Publisher, QoSProfile, RclrsError,
+    Subscription, Timer, QOS_PROFILE_DEFAULT,
+};
 use ros_env::diagnostic_msgs::msg::KeyValue;
 use ros_env::pipeline_scheduler_msgs::msg::{StepCommand, StepStatus, Wiring, WiringEntry};
 
@@ -65,7 +65,10 @@ fn status_qos() -> QoSProfile {
 }
 
 fn wiring_qos() -> QoSProfile {
-    QOS_PROFILE_DEFAULT.reliable().transient_local().keep_last(1)
+    QOS_PROFILE_DEFAULT
+        .reliable()
+        .transient_local()
+        .keep_last(1)
 }
 
 pub struct StepNode {
@@ -117,8 +120,8 @@ impl StepNode {
         let capacity = usize::try_from(buffer_param.get()).unwrap_or(0);
         let inputs = InputBuffer::new(capacity).map_err(|e| StepError(e.to_string()))?;
 
-        let status_pub = node
-            .create_publisher::<StepStatus>(topics.step_status.as_str().qos(status_qos()))?;
+        let status_pub =
+            node.create_publisher::<StepStatus>(topics.step_status.as_str().qos(status_qos()))?;
         let shared = Arc::new(Shared {
             node: Arc::clone(node),
             step: step.clone(),
@@ -137,7 +140,10 @@ impl StepNode {
                 state: WiringState::new(&step, enabled, PortTopics::default()),
                 rebuild: HashMap::new(),
             }),
-            kept: Mutex::new(Kept { buffer: inputs, params: Vec::new() }),
+            kept: Mutex::new(Kept {
+                buffer: inputs,
+                params: Vec::new(),
+            }),
             _params: (step_param, sched_param, enabled_param, buffer_param),
         });
 
@@ -189,7 +195,13 @@ impl StepNode {
         self.shared.input_buffer
     }
 
-    pub fn input<T, F>(&self, port: &str, topic: &str, qos: QoSProfile, callback: F) -> Result<(), StepError>
+    pub fn input<T, F>(
+        &self,
+        port: &str,
+        topic: &str,
+        qos: QoSProfile,
+        callback: F,
+    ) -> Result<(), StepError>
     where
         T: Message,
         F: Fn(T) + Send + Sync + 'static,
@@ -213,12 +225,25 @@ impl StepNode {
         self.kept_input(port, topic, qos, InputKind::Paired, request_id, callback)
     }
 
-    pub fn latest_input<T, F>(&self, port: &str, topic: &str, qos: QoSProfile, callback: F) -> Result<(), StepError>
+    pub fn latest_input<T, F>(
+        &self,
+        port: &str,
+        topic: &str,
+        qos: QoSProfile,
+        callback: F,
+    ) -> Result<(), StepError>
     where
         T: Message,
         F: Fn(T) + Send + Sync + 'static,
     {
-        self.kept_input(port, topic, qos, InputKind::Latest, |_: &T| String::new(), callback)
+        self.kept_input(
+            port,
+            topic,
+            qos,
+            InputKind::Latest,
+            |_: &T| String::new(),
+            callback,
+        )
     }
 
     fn kept_input<T, R, F>(
@@ -273,7 +298,12 @@ impl StepNode {
         self.shared.add_port(Direction::Input, port, topic, rebuild)
     }
 
-    pub fn output<T: Message>(&self, port: &str, topic: &str, qos: QoSProfile) -> Result<OutputPort<T>, StepError> {
+    pub fn output<T: Message>(
+        &self,
+        port: &str,
+        topic: &str,
+        qos: QoSProfile,
+    ) -> Result<OutputPort<T>, StepError> {
         let slot: Arc<Mutex<Option<Publisher<T>>>> = Arc::new(Mutex::new(None));
         let target = Arc::clone(&slot);
         let rebuild: Rebuild = Box::new(move |node: &Node, topic: &str| {
@@ -281,7 +311,8 @@ impl StepNode {
             *target.lock().unwrap() = Some(publisher);
             Ok(())
         });
-        self.shared.add_port(Direction::Output, port, topic, rebuild)?;
+        self.shared
+            .add_port(Direction::Output, port, topic, rebuild)?;
         Ok(OutputPort { slot })
     }
 
@@ -362,7 +393,11 @@ impl StepRequest {
         self.finished = true;
         if let Some(shared) = self.shared.upgrade() {
             let now = shared.now();
-            let status = shared.dispatcher.lock().unwrap().finish(&self.request_id, outcome, now);
+            let status = shared
+                .dispatcher
+                .lock()
+                .unwrap()
+                .finish(&self.request_id, outcome, now);
             if let Some(status) = status {
                 shared.publish(status);
             }
@@ -411,7 +446,9 @@ impl Shared {
             (previous, d.on_command(cmd, now))
         };
         let hooks = self.continuous.lock().unwrap().clone();
-        if let (Action::StartContinuous { .. } | Action::Stop, Some(old)) = (&handled.action, &previous) {
+        if let (Action::StartContinuous { .. } | Action::Stop, Some(old)) =
+            (&handled.action, &previous)
+        {
             if let Some((_, stop)) = &hooks {
                 stop(old);
             }
@@ -421,7 +458,11 @@ impl Shared {
         }
         match handled.action {
             Action::RunOnce { request_id, params } => {
-                let pairing = self.kept.lock().unwrap().on_once(request_id, params, &skipped, timeout_ms, now);
+                let pairing = self
+                    .kept
+                    .lock()
+                    .unwrap()
+                    .on_once(request_id, params, &skipped, timeout_ms, now);
                 match pairing {
                     OnceStart::Run(ready, params) => self.run_once(ready, params),
                     OnceStart::Fail(missing) => self.fail_missing(missing),
@@ -454,7 +495,11 @@ impl Shared {
 
     fn on_input(self: &Arc<Self>, port: &str, request_id: &str, msg: AnyInput) {
         let now = self.now();
-        let ready = self.kept.lock().unwrap().on_data(port, request_id, msg, now);
+        let ready = self
+            .kept
+            .lock()
+            .unwrap()
+            .on_data(port, request_id, msg, now);
         match ready {
             Ok(ready) => {
                 for (r, params) in ready {
@@ -497,7 +542,13 @@ impl Shared {
         }
     }
 
-    fn add_port(&self, dir: Direction, port: &str, topic: &str, rebuild: Rebuild) -> Result<(), StepError> {
+    fn add_port(
+        &self,
+        dir: Direction,
+        port: &str,
+        topic: &str,
+        rebuild: Rebuild,
+    ) -> Result<(), StepError> {
         let mut ports = self.ports.lock().unwrap();
         ports.check_free(port)?;
         let side = match dir {
@@ -521,9 +572,12 @@ impl Shared {
 
 impl Ports {
     fn check_free(&self, port: &str) -> Result<(), StepError> {
-        let taken = [(&self.base.inputs, "an input"), (&self.base.outputs, "an output")]
-            .into_iter()
-            .find(|(side, _)| side.contains_key(port));
+        let taken = [
+            (&self.base.inputs, "an input"),
+            (&self.base.outputs, "an output"),
+        ]
+        .into_iter()
+        .find(|(side, _)| side.contains_key(port));
         match taken {
             Some((_, what)) => Err(StepError(format!(
                 "port '{port}' is already registered as {what}: port names must be unique across inputs and outputs (G8)"
@@ -532,7 +586,13 @@ impl Ports {
         }
     }
 
-    fn rebuild_port(&mut self, node: &Node, dir: Direction, port: &str, topic: &str) -> Result<(), String> {
+    fn rebuild_port(
+        &mut self,
+        node: &Node,
+        dir: Direction,
+        port: &str,
+        topic: &str,
+    ) -> Result<(), String> {
         let rebuild = self
             .rebuild
             .get_mut(&(dir, port.to_string()))
@@ -555,8 +615,18 @@ enum OnceStart {
 }
 
 impl Kept {
-    fn on_once(&mut self, request_id: String, params: Params, skipped: &[String], timeout_ms: u32, now: Duration) -> OnceStart {
-        match self.buffer.on_once_skipping(&request_id, skipped, timeout_ms, now) {
+    fn on_once(
+        &mut self,
+        request_id: String,
+        params: Params,
+        skipped: &[String],
+        timeout_ms: u32,
+        now: Duration,
+    ) -> OnceStart {
+        match self
+            .buffer
+            .on_once_skipping(&request_id, skipped, timeout_ms, now)
+        {
             Pairing::Ready(ready) => OnceStart::Run(ready, params),
             Pairing::Missing(m) => OnceStart::Fail(m),
             Pairing::Waiting => {
@@ -616,7 +686,11 @@ impl From<StepCommand> for Command {
             request_id: msg.request_id,
             step: msg.step,
             mode: msg.mode,
-            params: msg.params.into_iter().map(|KeyValue { key, value }| (key, value)).collect(),
+            params: msg
+                .params
+                .into_iter()
+                .map(|KeyValue { key, value }| (key, value))
+                .collect(),
             timeout_ms: msg.timeout_ms,
             skipped_inputs: msg.skipped_inputs,
         }
@@ -640,7 +714,11 @@ impl From<Status> for StepStatus {
 
 impl From<WiringEntry> for Entry {
     fn from(e: WiringEntry) -> Self {
-        Entry { step: e.step, port: e.port, topic: e.topic }
+        Entry {
+            step: e.step,
+            port: e.port,
+            topic: e.topic,
+        }
     }
 }
 

@@ -22,8 +22,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let output = string_param(&node, "topics.output.data")?;
     let prefix = string_param(&node, PREFIX_PARAM)?.get();
 
-    let publisher =
-        node.create_publisher::<StringMsg>(output.get().as_ref().qos(data_qos()))?;
+    let publisher = node.create_publisher::<StringMsg>(output.get().as_ref().qos(data_qos()))?;
     let _sub = node.create_subscription(
         input.get().as_ref().qos(data_qos()),
         move |msg: StringMsg| {

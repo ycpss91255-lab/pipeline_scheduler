@@ -53,8 +53,13 @@ mod state_name {
     use pipeline_scheduler_core::StepState;
     use serde::{de::Error, Deserialize, Deserializer, Serializer};
 
-    const STATES: [StepState; 5] =
-        [StepState::Started, StepState::Done, StepState::Failed, StepState::Timeout, StepState::Skipped];
+    const STATES: [StepState; 5] = [
+        StepState::Started,
+        StepState::Done,
+        StepState::Failed,
+        StepState::Timeout,
+        StepState::Skipped,
+    ];
 
     fn name(state: StepState) -> &'static str {
         match state {

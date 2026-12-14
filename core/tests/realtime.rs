@@ -1,7 +1,9 @@
 mod common;
 
 use common::*;
-use pipeline_scheduler_core::{Action, Event, Mode, Outcome, Pipeline, Scheduler, StepOpts, StepState, StepStatus};
+use pipeline_scheduler_core::{
+    Action, Event, Mode, Outcome, Pipeline, Scheduler, StepOpts, StepState, StepStatus,
+};
 
 fn rt() -> StepOpts {
     StepOpts::new().realtime()
@@ -50,7 +52,13 @@ fn module_status(request_id: &str, step: &str, state: StepState, detail: &str) -
 fn startup_sends_continuous_to_each_realtime_step() {
     let mut s = scheduler(rt_pipeline());
     let out = s.handle(Event::Startup, 0);
-    assert_eq!(out, vec![lifecycle("cam", Mode::Continuous), lifecycle("imu", Mode::Continuous)]);
+    assert_eq!(
+        out,
+        vec![
+            lifecycle("cam", Mode::Continuous),
+            lifecycle("imu", Mode::Continuous)
+        ]
+    );
 }
 
 #[test]
@@ -62,12 +70,22 @@ fn startup_without_realtime_steps_does_nothing() {
 #[test]
 fn startup_covers_realtime_steps_of_every_pipeline() {
     let mut s = Scheduler::new(vec![
-        Pipeline::new("p1", 1000).step_with("cam", &[], rt()).step("seg", &["cam"]),
-        Pipeline::new("p2", 1000).step("load", &[]).step_with("lidar", &["load"], rt()),
+        Pipeline::new("p1", 1000)
+            .step_with("cam", &[], rt())
+            .step("seg", &["cam"]),
+        Pipeline::new("p2", 1000)
+            .step("load", &[])
+            .step_with("lidar", &["load"], rt()),
     ])
     .expect("valid pipelines");
     let out = s.handle(Event::Startup, 0);
-    assert_eq!(out, vec![lifecycle("cam", Mode::Continuous), lifecycle("lidar", Mode::Continuous)]);
+    assert_eq!(
+        out,
+        vec![
+            lifecycle("cam", Mode::Continuous),
+            lifecycle("lidar", Mode::Continuous)
+        ]
+    );
 }
 
 #[test]
@@ -83,7 +101,10 @@ fn shutdown_stops_each_continuous_step_with_the_same_request_id() {
     let mut s = scheduler(rt_pipeline());
     s.handle(Event::Startup, 0);
     let out = s.handle(Event::Shutdown, 500);
-    assert_eq!(out, vec![lifecycle("cam", Mode::Stop), lifecycle("imu", Mode::Stop)]);
+    assert_eq!(
+        out,
+        vec![lifecycle("cam", Mode::Stop), lifecycle("imu", Mode::Stop)]
+    );
 }
 
 #[test]
@@ -97,7 +118,15 @@ fn continuous_started_is_logged() {
     let mut s = scheduler(rt_pipeline());
     s.handle(Event::Startup, 0);
     let out = s.handle(status("continuous-cam", "cam", StepState::Started), 5);
-    assert_eq!(out, vec![Action::Log(rec("continuous-cam", "cam", StepState::Started, 0))]);
+    assert_eq!(
+        out,
+        vec![Action::Log(rec(
+            "continuous-cam",
+            "cam",
+            StepState::Started,
+            0
+        ))]
+    );
 }
 
 #[test]
@@ -106,10 +135,19 @@ fn continuous_done_is_logged_with_time_since_started() {
     s.handle(Event::Startup, 0);
     s.handle(status("continuous-cam", "cam", StepState::Started), 5);
     s.handle(Event::Shutdown, 900);
-    let out = s.handle(module_status("continuous-cam", "cam", StepState::Done, "stopped"), 905);
+    let out = s.handle(
+        module_status("continuous-cam", "cam", StepState::Done, "stopped"),
+        905,
+    );
     assert_eq!(
         out,
-        vec![Action::Log(rec_detail("continuous-cam", "cam", StepState::Done, 900, "stopped"))]
+        vec![Action::Log(rec_detail(
+            "continuous-cam",
+            "cam",
+            StepState::Done,
+            900,
+            "stopped"
+        ))]
     );
 }
 
@@ -157,7 +195,11 @@ fn run_never_logs_realtime_steps() {
         log.iter().all(|r| r.step != "cam" && r.step != "imu"),
         "realtime steps belong to no request: {log:?}"
     );
-    assert!(log.iter().any(|r| r.step == "fuse" && r.state == StepState::Skipped), "{log:?}");
+    assert!(
+        log.iter()
+            .any(|r| r.step == "fuse" && r.state == StepState::Skipped),
+        "{log:?}"
+    );
     assert_eq!(h.command_count("r1", "cam"), 0);
     assert_eq!(h.command_count("r1", "imu"), 0);
 }
@@ -178,7 +220,15 @@ fn continuous_status_does_not_touch_requests() {
     s.handle(Event::Startup, 0);
     s.handle(run(&["seg"], 0), 0);
     let out = s.handle(status("continuous-cam", "cam", StepState::Started), 3);
-    assert_eq!(out, vec![Action::Log(rec("continuous-cam", "cam", StepState::Started, 0))]);
+    assert_eq!(
+        out,
+        vec![Action::Log(rec(
+            "continuous-cam",
+            "cam",
+            StepState::Started,
+            0
+        ))]
+    );
     let out = s.handle(status("r1", "seg", StepState::Done), 4);
     assert_eq!(finished_in(&out, "r1"), vec![Outcome::Completed]);
 }

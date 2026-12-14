@@ -1,7 +1,7 @@
 mod common;
 
 use common::*;
-use pipeline_scheduler_core::{Action, LogRecord, Outcome, StepState, StepStatus, Event};
+use pipeline_scheduler_core::{Action, Event, LogRecord, Outcome, StepState, StepStatus};
 
 fn module_status(request_id: &str, step: &str, state: StepState, detail: &str) -> Event {
     Event::Status(StepStatus {
@@ -23,7 +23,10 @@ fn log_action(step: &str, state: StepState, duration_ms: u64, detail: &str) -> A
 }
 
 fn finished_failed() -> Action {
-    Action::Finished { request_id: "r1".into(), outcome: Outcome::Failed }
+    Action::Finished {
+        request_id: "r1".into(),
+        outcome: Outcome::Failed,
+    }
 }
 
 #[test]
@@ -48,7 +51,13 @@ fn failed_before_started_on_later_step_counts_from_its_command() {
     s.handle(status("r1", "a", StepState::Started), 0);
     s.handle(status("r1", "a", StepState::Done), 10);
     let out = s.handle(failed("r1", "b", "crash"), 70);
-    assert_eq!(out, vec![log_action("b", StepState::Failed, 60, "crash"), finished_failed()]);
+    assert_eq!(
+        out,
+        vec![
+            log_action("b", StepState::Failed, 60, "crash"),
+            finished_failed()
+        ]
+    );
 }
 
 #[test]
@@ -61,7 +70,10 @@ fn failed_for_never_commanded_step_is_ignored() {
     s.handle(status("r1", "a", StepState::Done), 10);
     let out = s.handle(status("r1", "b", StepState::Done), 20);
     assert!(
-        out.contains(&Action::Finished { request_id: "r1".into(), outcome: Outcome::Completed }),
+        out.contains(&Action::Finished {
+            request_id: "r1".into(),
+            outcome: Outcome::Completed
+        }),
         "request continues normally: {out:?}"
     );
 }
@@ -71,12 +83,21 @@ fn module_timeout_fails_the_request() {
     let mut s = scheduler(chain_pipeline());
     s.handle(run(&[], 0), 0);
     s.handle(status("r1", "a", StepState::Started), 0);
-    let out = s.handle(module_status("r1", "a", StepState::Timeout, "seg queue timeout"), 300);
+    let out = s.handle(
+        module_status("r1", "a", StepState::Timeout, "seg queue timeout"),
+        300,
+    );
     assert_eq!(
         out,
         vec![
             log_action("a", StepState::Timeout, 300, "seg queue timeout"),
-            Action::Log(rec_detail("r1", "b", StepState::Skipped, 0, "upstream a timed out")),
+            Action::Log(rec_detail(
+                "r1",
+                "b",
+                StepState::Skipped,
+                0,
+                "upstream a timed out"
+            )),
             finished_failed(),
         ]
     );
@@ -98,7 +119,13 @@ fn module_timeout_stops_downstream_branches() {
     let log = h.log("r1");
     for step in ["cmp", "depth"] {
         assert!(
-            log.contains(&rec_detail("r1", step, StepState::Skipped, 0, "upstream seg_a timed out")),
+            log.contains(&rec_detail(
+                "r1",
+                step,
+                StepState::Skipped,
+                0,
+                "upstream seg_a timed out"
+            )),
             "{step}: {log:?}"
         );
     }
@@ -114,11 +141,19 @@ fn module_skipped_is_ignored() {
     let mut s = scheduler(chain_pipeline());
     s.handle(run(&[], 0), 0);
     s.handle(status("r1", "a", StepState::Started), 0);
-    let out = s.handle(module_status("r1", "a", StepState::Skipped, "nothing to do"), 5);
+    let out = s.handle(
+        module_status("r1", "a", StepState::Skipped, "nothing to do"),
+        5,
+    );
     assert!(out.is_empty(), "{out:?}");
     let out = s.handle(status("r1", "a", StepState::Done), 30);
-    assert!(out.contains(&Action::Log(rec("r1", "a", StepState::Done, 30))), "{out:?}");
-    assert!(out.iter().any(|a| matches!(a, Action::Command { step, .. } if step == "b")));
+    assert!(
+        out.contains(&Action::Log(rec("r1", "a", StepState::Done, 30))),
+        "{out:?}"
+    );
+    assert!(out
+        .iter()
+        .any(|a| matches!(a, Action::Command { step, .. } if step == "b")));
 }
 
 #[test]
@@ -139,5 +174,8 @@ fn done_without_detail_logs_empty_detail() {
     s.handle(run(&[], 0), 0);
     s.handle(status("r1", "a", StepState::Started), 0);
     let out = s.handle(module_status("r1", "a", StepState::Done, ""), 40);
-    assert!(out.contains(&log_action("a", StepState::Done, 40, "")), "{out:?}");
+    assert!(
+        out.contains(&log_action("a", StepState::Done, 40, "")),
+        "{out:?}"
+    );
 }

@@ -3,8 +3,7 @@
 use std::collections::HashMap;
 
 use pipeline_scheduler_core::{
-    Action, Event, LogRecord, Mode, Outcome, Pipeline, RunRequest, Scheduler, StepState,
-    StepStatus,
+    Action, Event, LogRecord, Mode, Outcome, Pipeline, RunRequest, Scheduler, StepState, StepStatus,
 };
 
 pub const P: &str = "p";
@@ -14,7 +13,12 @@ pub fn run(outputs: &[&str], deadline_ms: u64) -> Event {
     run_on(P, outputs, deadline_ms, &[])
 }
 
-pub fn run_on(pipeline: &str, outputs: &[&str], deadline_ms: u64, params: &[(&str, &str)]) -> Event {
+pub fn run_on(
+    pipeline: &str,
+    outputs: &[&str],
+    deadline_ms: u64,
+    params: &[(&str, &str)],
+) -> Event {
     Event::Run(RunRequest {
         pipeline: pipeline.to_string(),
         outputs: outputs.iter().map(|s| s.to_string()).collect(),
@@ -24,7 +28,10 @@ pub fn run_on(pipeline: &str, outputs: &[&str], deadline_ms: u64, params: &[(&st
 }
 
 pub fn kv(params: &[(&str, &str)]) -> Vec<(String, String)> {
-    params.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    params
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
 }
 
 pub fn status(request_id: &str, step: &str, state: StepState) -> Event {
@@ -50,7 +57,9 @@ pub fn scheduler(pipeline: Pipeline) -> Scheduler {
 }
 
 pub fn chain_pipeline() -> Pipeline {
-    Pipeline::new(P, DEFAULT_TIMEOUT).step("a", &[]).step("b", &["a"])
+    Pipeline::new(P, DEFAULT_TIMEOUT)
+        .step("a", &[])
+        .step("b", &["a"])
 }
 
 pub fn fork_pipeline() -> Pipeline {
@@ -106,7 +115,10 @@ impl Harness {
         let start = self.actions.len();
         self.deliver(event);
         self.drain_until(self.now);
-        self.actions[start..].iter().map(|(_, a)| a.clone()).collect()
+        self.actions[start..]
+            .iter()
+            .map(|(_, a)| a.clone())
+            .collect()
     }
 
     pub fn advance_to(&mut self, t: u64) -> Vec<Action> {
@@ -116,7 +128,10 @@ impl Harness {
         self.now = t;
         self.deliver(Event::Tick);
         self.drain_until(t);
-        self.actions[start..].iter().map(|(_, a)| a.clone()).collect()
+        self.actions[start..]
+            .iter()
+            .map(|(_, a)| a.clone())
+            .collect()
     }
 
     fn drain_until(&mut self, t: u64) {
@@ -138,7 +153,13 @@ impl Harness {
     fn deliver(&mut self, event: Event) {
         let out = self.sched.handle(event, self.now);
         for a in out {
-            if let Action::Command { request_id, step, mode, .. } = &a {
+            if let Action::Command {
+                request_id,
+                step,
+                mode,
+                ..
+            } = &a
+            {
                 assert_eq!(*mode, Mode::Once);
                 self.schedule(self.now, status(request_id, step, StepState::Started));
                 let delay = self
@@ -178,24 +199,35 @@ impl Harness {
         self.actions
             .iter()
             .filter_map(|(_, a)| match a {
-                Action::Finished { request_id: r, outcome } if r == request_id => {
-                    Some(outcome.clone())
-                }
+                Action::Finished {
+                    request_id: r,
+                    outcome,
+                } if r == request_id => Some(outcome.clone()),
                 _ => None,
             })
             .collect()
     }
 
     pub fn command_count(&self, request_id: &str, step: &str) -> usize {
-        self.commands(request_id).iter().filter(|s| *s == step).count()
+        self.commands(request_id)
+            .iter()
+            .filter(|s| *s == step)
+            .count()
     }
 }
 
-pub fn commands_in<'a>(actions: impl IntoIterator<Item = &'a Action>, request_id: &str) -> Vec<String> {
+pub fn commands_in<'a>(
+    actions: impl IntoIterator<Item = &'a Action>,
+    request_id: &str,
+) -> Vec<String> {
     actions
         .into_iter()
         .filter_map(|a| match a {
-            Action::Command { request_id: r, step, .. } if r == request_id => Some(step.clone()),
+            Action::Command {
+                request_id: r,
+                step,
+                ..
+            } if r == request_id => Some(step.clone()),
             _ => None,
         })
         .collect()
@@ -244,16 +276,34 @@ pub fn logs_in(out: &[Action]) -> Vec<LogRecord> {
 pub fn finished_in(out: &[Action], request_id: &str) -> Vec<Outcome> {
     out.iter()
         .filter_map(|a| match a {
-            Action::Finished { request_id: r, outcome } if r == request_id => Some(*outcome),
+            Action::Finished {
+                request_id: r,
+                outcome,
+            } if r == request_id => Some(*outcome),
             _ => None,
         })
         .collect()
 }
 
-pub fn rec_detail(request_id: &str, step: &str, state: StepState, duration_ms: u64, detail: &str) -> LogRecord {
-    LogRecord { detail: detail.to_string(), ..rec(request_id, step, state, duration_ms) }
+pub fn rec_detail(
+    request_id: &str,
+    step: &str,
+    state: StepState,
+    duration_ms: u64,
+    detail: &str,
+) -> LogRecord {
+    LogRecord {
+        detail: detail.to_string(),
+        ..rec(request_id, step, state, duration_ms)
+    }
 }
 
 pub fn skipped_after(request_id: &str, step: &str, upstream: &str) -> LogRecord {
-    rec_detail(request_id, step, StepState::Skipped, 0, &format!("upstream {upstream} failed"))
+    rec_detail(
+        request_id,
+        step,
+        StepState::Skipped,
+        0,
+        &format!("upstream {upstream} failed"),
+    )
 }

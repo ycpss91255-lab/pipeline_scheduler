@@ -19,7 +19,9 @@ pub const DELAY_PARAM: &str = "delay_out_ms";
 pub const DETAIL_PARAM: &str = "done_detail";
 
 pub fn request_id_of(data: &str) -> String {
-    data.split_once('|').map(|(r, _)| r.to_string()).unwrap_or_default()
+    data.split_once('|')
+        .map(|(r, _)| r.to_string())
+        .unwrap_or_default()
 }
 
 pub fn payload_of(data: &str) -> &str {
@@ -36,7 +38,10 @@ pub fn main(name: &str, input: Input, reads_delay: bool, transform: Transform) -
     }
 }
 
-fn string_param(node: &Node, name: &str) -> Result<MandatoryParameter<Arc<str>>, Box<dyn std::error::Error>> {
+fn string_param(
+    node: &Node,
+    name: &str,
+) -> Result<MandatoryParameter<Arc<str>>, Box<dyn std::error::Error>> {
     node.declare_parameter::<Arc<str>>(name)
         .mandatory()
         .map_err(|e| format!("parameter '{name}': {e}").into())
@@ -68,9 +73,12 @@ fn run(
             |m: &StringMsg| request_id_of(&m.data),
             |_m: StringMsg| {},
         )?,
-        Input::Latest => {
-            step.latest_input::<StringMsg, _>("in", &input_topic.get(), data_qos(), |_m: StringMsg| {})?
-        }
+        Input::Latest => step.latest_input::<StringMsg, _>(
+            "in",
+            &input_topic.get(),
+            data_qos(),
+            |_m: StringMsg| {},
+        )?,
     }
 
     let name = name.to_string();
@@ -81,8 +89,16 @@ fn run(
         };
         let data = payload_of(&msg.data).to_string();
         let out = transform(&data, req.params());
-        let params: Vec<String> = req.params().iter().map(|(k, v)| format!("{k}={v}")).collect();
-        println!("{name}: {} params={} in={data} out={out}", req.request_id(), params.join(","));
+        let params: Vec<String> = req
+            .params()
+            .iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect();
+        println!(
+            "{name}: {} params={} in={data} out={out}",
+            req.request_id(),
+            params.join(",")
+        );
         let delay = req
             .params()
             .iter()
@@ -97,7 +113,9 @@ fn run(
             .find(|(k, _)| k == DETAIL_PARAM)
             .map(|(_, v)| v.clone())
             .unwrap_or_default();
-        let msg = StringMsg { data: format!("{}|{out}", req.request_id()) };
+        let msg = StringMsg {
+            data: format!("{}|{out}", req.request_id()),
+        };
         if delay == 0 {
             match publisher.publish(msg) {
                 Ok(()) => req.done_with(&detail),

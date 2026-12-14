@@ -1,5 +1,8 @@
 fn transform(data: &str, params: &[(String, String)]) -> String {
-    let level = params.iter().find(|(k, _)| k == "level").map_or("-", |(_, v)| v.as_str());
+    let level = params
+        .iter()
+        .find(|(k, _)| k == "level")
+        .map_or("-", |(_, v)| v.as_str());
     format!("a({data};level={level})")
 }
 

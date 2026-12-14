@@ -2,15 +2,27 @@ use pipeline_scheduler_app::RequestPipelines;
 use pipeline_scheduler_core::{Action, LogRecord, Mode, Outcome, StepState};
 
 fn accepted(id: &str) -> Action {
-    Action::Accepted { request_id: id.into() }
+    Action::Accepted {
+        request_id: id.into(),
+    }
 }
 
 fn command(id: &str) -> Action {
-    Action::Command { request_id: id.into(), step: "a".into(), mode: Mode::Once, params: vec![], timeout_ms: 1000, skipped_inputs: vec![] }
+    Action::Command {
+        request_id: id.into(),
+        step: "a".into(),
+        mode: Mode::Once,
+        params: vec![],
+        timeout_ms: 1000,
+        skipped_inputs: vec![],
+    }
 }
 
 fn finished(id: &str) -> Action {
-    Action::Finished { request_id: id.into(), outcome: Outcome::Completed }
+    Action::Finished {
+        request_id: id.into(),
+        outcome: Outcome::Completed,
+    }
 }
 
 fn log(id: &str) -> Action {
@@ -40,7 +52,12 @@ fn accepted_run_is_remembered() {
 #[test]
 fn rejected_run_is_not_remembered() {
     let mut r = RequestPipelines::default();
-    r.on_run("vis", &[Action::Rejected { reason: "unknown output 'x'".into() }]);
+    r.on_run(
+        "vis",
+        &[Action::Rejected {
+            reason: "unknown output 'x'".into(),
+        }],
+    );
     assert!(r.is_empty());
 }
 

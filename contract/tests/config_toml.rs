@@ -53,7 +53,11 @@ fn parses_steps_and_defaults_mode_to_pipeline_mode() {
     let seg = &cfg.steps[1];
     assert_eq!(seg.name, "seg_a");
     assert_eq!(seg.module, "seg");
-    assert_eq!(seg.mode, Mode::OnRequest, "omitted step mode falls back to pipeline.mode");
+    assert_eq!(
+        seg.mode,
+        Mode::OnRequest,
+        "omitted step mode falls back to pipeline.mode"
+    );
     assert_eq!(seg.after, vec!["src".to_string()]);
 }
 
@@ -104,7 +108,10 @@ fn unknown_pipeline_mode_is_parse_error() {
         mode = "sometimes"
         "#,
     );
-    assert!(res.is_err(), "pipeline.mode must be realtime|on_request: {res:?}");
+    assert!(
+        res.is_err(),
+        "pipeline.mode must be realtime|on_request: {res:?}"
+    );
 }
 
 #[test]
@@ -122,7 +129,10 @@ fn unknown_step_mode_is_parse_error() {
         mode = "OnRequest"
         "#,
     );
-    assert!(res.is_err(), "step.mode must be realtime|on_request: {res:?}");
+    assert!(
+        res.is_err(),
+        "step.mode must be realtime|on_request: {res:?}"
+    );
 }
 
 #[test]
@@ -167,7 +177,10 @@ const HEADER: &str = "[pipeline]\ntimeout_ms = 1000\nname = \"x\"\nmode = \"real
 fn assert_parse_error_mentions(text: &str, key: &str) {
     match PipelineConfig::from_toml_str(text) {
         Ok(cfg) => panic!("unknown key {key:?} must be rejected, got {cfg:?}"),
-        Err(e) => assert!(e.to_string().contains(key), "error {e} should mention {key:?}"),
+        Err(e) => assert!(
+            e.to_string().contains(key),
+            "error {e} should mention {key:?}"
+        ),
     }
 }
 
@@ -216,7 +229,9 @@ fn unknown_key_in_wire_is_rejected() {
 #[test]
 fn unknown_key_in_output_is_rejected() {
     assert_parse_error_mentions(
-        &format!("{HEADER}\n[[output]]\nname = \"o\"\nfrom = \"a.p\"\ntype = \"demo_msgs/msg/A\"\n"),
+        &format!(
+            "{HEADER}\n[[output]]\nname = \"o\"\nfrom = \"a.p\"\ntype = \"demo_msgs/msg/A\"\n"
+        ),
         "type",
     );
 }
@@ -251,18 +266,29 @@ fn endpoint_with_empty_step_or_port_is_rejected() {
         let res = PipelineConfig::from_toml_str(&format!(
             "{HEADER}\n[[wire]]\nfrom = \"{from}\"\nto = \"{to}\"\n"
         ));
-        assert!(res.is_err(), "endpoint {from:?} -> {to:?} must fail: {res:?}");
+        assert!(
+            res.is_err(),
+            "endpoint {from:?} -> {to:?} must fail: {res:?}"
+        );
     }
     let res = PipelineConfig::from_toml_str(&format!(
         "{HEADER}\n[[output]]\nname = \"o\"\nfrom = \"a.\"\n"
     ));
-    assert!(res.is_err(), "output endpoint with empty port must fail: {res:?}");
+    assert!(
+        res.is_err(),
+        "output endpoint with empty port must fail: {res:?}"
+    );
 }
 
 #[test]
 fn empty_pipeline_name_is_rejected() {
-    match PipelineConfig::from_toml_str("[pipeline]\ntimeout_ms = 1000\nname = \"\"\nmode = \"realtime\"\n") {
+    match PipelineConfig::from_toml_str(
+        "[pipeline]\ntimeout_ms = 1000\nname = \"\"\nmode = \"realtime\"\n",
+    ) {
         Ok(cfg) => panic!("empty [pipeline].name must fail, got {cfg:?}"),
-        Err(e) => assert!(e.to_string().contains("[pipeline].name"), "error {e} should name the key"),
+        Err(e) => assert!(
+            e.to_string().contains("[pipeline].name"),
+            "error {e} should name the key"
+        ),
     }
 }

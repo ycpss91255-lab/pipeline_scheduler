@@ -1,6 +1,8 @@
 use pipeline_scheduler_app::PipelinePlan;
 use pipeline_scheduler_contract::{ModuleSpec, PipelineConfig};
-use pipeline_scheduler_core::{Action, Event, Outcome, RunRequest, Scheduler, StepState, StepStatus};
+use pipeline_scheduler_core::{
+    Action, Event, Outcome, RunRequest, Scheduler, StepState, StepStatus,
+};
 
 const CONFIG: &str = r#"
 [pipeline]
@@ -35,7 +37,9 @@ after = ["seg_box", "seg_point"]
 fn modules() -> Vec<ModuleSpec> {
     ["camera", "seg", "post"]
         .iter()
-        .map(|m| ModuleSpec::from_toml_str(&format!("[module]\nname = \"{m}\"\n")).expect("module.toml"))
+        .map(|m| {
+            ModuleSpec::from_toml_str(&format!("[module]\nname = \"{m}\"\n")).expect("module.toml")
+        })
         .collect()
 }
 
@@ -50,7 +54,10 @@ fn run(params: &[(&str, &str)]) -> Event {
         pipeline: "vis".into(),
         outputs: vec![],
         deadline_ms: 0,
-        params: params.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+        params: params
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect(),
     })
 }
 
@@ -67,7 +74,11 @@ fn drive(params: &[(&str, &str)]) -> Vec<Action> {
     let mut s = scheduler();
     let mut all = s.handle(run(params), 0);
     let mut t = 0;
-    while let Some(step) = all.iter().filter_map(command_step).find(|c| !finished_step(&all, c)) {
+    while let Some(step) = all
+        .iter()
+        .filter_map(command_step)
+        .find(|c| !finished_step(&all, c))
+    {
         t += 10;
         all.extend(s.handle(done(&step), t));
     }
@@ -82,7 +93,8 @@ fn command_step(a: &Action) -> Option<String> {
 }
 
 fn finished_step(all: &[Action], step: &str) -> bool {
-    all.iter().any(|a| matches!(a, Action::Log(r) if r.step == step && r.state == StepState::Done))
+    all.iter()
+        .any(|a| matches!(a, Action::Log(r) if r.step == step && r.state == StepState::Done))
 }
 
 fn commanded(all: &[Action]) -> Vec<String> {

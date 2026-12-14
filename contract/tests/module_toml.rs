@@ -132,7 +132,10 @@ fn parse_error_is_displayable() {
 fn assert_parse_error_mentions(text: &str, key: &str) {
     match ModuleSpec::from_toml_str(text) {
         Ok(spec) => panic!("unknown key {key:?} must be rejected, got {spec:?}"),
-        Err(e) => assert!(e.to_string().contains(key), "error {e} should mention {key:?}"),
+        Err(e) => assert!(
+            e.to_string().contains(key),
+            "error {e} should mention {key:?}"
+        ),
     }
 }
 
@@ -204,7 +207,10 @@ fn request_params_keys_are_parsed() {
         "#,
     )
     .expect("valid module.toml");
-    assert_eq!(spec.request_params, vec!["storage_level".to_string(), "tag".to_string()]);
+    assert_eq!(
+        spec.request_params,
+        vec!["storage_level".to_string(), "tag".to_string()]
+    );
 }
 
 #[test]
@@ -215,7 +221,8 @@ fn request_params_table_is_optional() {
 
 #[test]
 fn empty_request_param_key_is_rejected() {
-    let res = ModuleSpec::from_toml_str("[module]\nname = \"m\"\n[request_params]\nkeys = [\"\"]\n");
+    let res =
+        ModuleSpec::from_toml_str("[module]\nname = \"m\"\n[request_params]\nkeys = [\"\"]\n");
     assert!(res.is_err(), "empty request param key must fail: {res:?}");
 }
 
@@ -239,7 +246,10 @@ fn input_and_output_with_same_port_name_is_parse_error() {
                 matches!(&e, ParseError::SharedPortName(port) if port == "image"),
                 "expected SharedPortName(\"image\"), got {e:?}"
             );
-            assert!(e.to_string().contains("image"), "error {e} should name the port");
+            assert!(
+                e.to_string().contains("image"),
+                "error {e} should name the port"
+            );
         }
     }
 }
@@ -258,7 +268,8 @@ fn port_type_must_be_pkg_msg_type() {
     ];
     for side in ["inputs", "outputs"] {
         for ty in bad {
-            let text = format!("[module]\nname = \"m\"\n[[{side}]]\nport = \"a\"\ntype = \"{ty}\"\n");
+            let text =
+                format!("[module]\nname = \"m\"\n[[{side}]]\nport = \"a\"\ntype = \"{ty}\"\n");
             match ModuleSpec::from_toml_str(&text) {
                 Ok(spec) => panic!("{side} type {ty:?} must fail, got {spec:?}"),
                 Err(e) => {
@@ -266,7 +277,10 @@ fn port_type_must_be_pkg_msg_type() {
                         matches!(&e, ParseError::MsgType(t) if t == ty),
                         "{side} type {ty:?}: expected MsgType, got {e:?}"
                     );
-                    assert!(e.to_string().contains(ty), "error {e} should contain {ty:?}");
+                    assert!(
+                        e.to_string().contains(ty),
+                        "error {e} should contain {ty:?}"
+                    );
                 }
             }
         }

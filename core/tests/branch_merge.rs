@@ -7,19 +7,35 @@ fn merged() -> Pipeline {
     Pipeline::new(P, DEFAULT_TIMEOUT)
         .select_by("target", "box")
         .step("src", &[])
-        .step_with("seg_box", &["src"], StepOpts::new().branch("box").input("image", "src"))
-        .step_with("seg_point", &["src"], StepOpts::new().branch("point").input("image", "src"))
+        .step_with(
+            "seg_box",
+            &["src"],
+            StepOpts::new().branch("box").input("image", "src"),
+        )
+        .step_with(
+            "seg_point",
+            &["src"],
+            StepOpts::new().branch("point").input("image", "src"),
+        )
         .step_with(
             "cmp",
             &["seg_box", "seg_point"],
-            StepOpts::new().input("box_mask", "seg_box").input("point_mask", "seg_point"),
+            StepOpts::new()
+                .input("box_mask", "seg_box")
+                .input("point_mask", "seg_point"),
         )
-        .step_with("draw", &["seg_point"], StepOpts::new().input("mask", "seg_point"))
+        .step_with(
+            "draw",
+            &["seg_point"],
+            StepOpts::new().input("mask", "seg_point"),
+        )
         .step_with("show", &["draw"], StepOpts::new().input("overlay", "draw"))
         .step_with(
             "annotate",
             &["src", "draw"],
-            StepOpts::new().input("frame", "src").input("overlay", "draw"),
+            StepOpts::new()
+                .input("frame", "src")
+                .input("overlay", "draw"),
         )
         .output("result", "cmp")
         .output("drawn", "draw")
@@ -39,16 +55,23 @@ fn run_pipeline(pipeline: Pipeline, params: &[(&str, &str)]) -> Harness {
 }
 
 fn states_of(h: &Harness, step: &str) -> Vec<StepState> {
-    h.log("r1").iter().filter(|r| r.step == step).map(|r| r.state).collect()
+    h.log("r1")
+        .iter()
+        .filter(|r| r.step == step)
+        .map(|r| r.state)
+        .collect()
 }
 
 fn skipped_inputs_of(h: &Harness, step: &str) -> Vec<Vec<String>> {
     h.actions
         .iter()
         .filter_map(|(_, a)| match a {
-            Action::Command { request_id, step: s, skipped_inputs, .. } if request_id == "r1" && s == step => {
-                Some(skipped_inputs.clone())
-            }
+            Action::Command {
+                request_id,
+                step: s,
+                skipped_inputs,
+                ..
+            } if request_id == "r1" && s == step => Some(skipped_inputs.clone()),
             _ => None,
         })
         .collect()
@@ -87,7 +110,10 @@ fn merge_step_with_one_executed_dep_is_commanded_with_the_skipped_port() {
 #[test]
 fn port_from_a_step_skipped_by_propagation_is_listed() {
     let h = run_merged(&[("target", "box")]);
-    assert_eq!(skipped_inputs_of(&h, "annotate"), vec![strings(&["overlay"])]);
+    assert_eq!(
+        skipped_inputs_of(&h, "annotate"),
+        vec![strings(&["overlay"])]
+    );
     assert!(states_of(&h, "annotate").contains(&StepState::Done));
 }
 
@@ -107,7 +133,10 @@ fn every_port_wired_from_a_skipped_step_is_listed_in_declaration_order() {
                 .input("point_score", "seg_point"),
         );
     let h = run_pipeline(pipeline, &[("target", "box")]);
-    assert_eq!(skipped_inputs_of(&h, "cmp"), vec![strings(&["point_mask", "point_score"])]);
+    assert_eq!(
+        skipped_inputs_of(&h, "cmp"),
+        vec![strings(&["point_mask", "point_score"])]
+    );
 }
 
 #[test]
@@ -117,7 +146,11 @@ fn after_edge_to_a_skipped_step_carries_no_port() {
         .step("src", &[])
         .step_with("seg_box", &["src"], StepOpts::new().branch("box"))
         .step_with("seg_point", &["src"], StepOpts::new().branch("point"))
-        .step_with("post", &["seg_box", "seg_point"], StepOpts::new().input("mask", "seg_box"));
+        .step_with(
+            "post",
+            &["seg_box", "seg_point"],
+            StepOpts::new().input("mask", "seg_box"),
+        );
 
     let h = run_pipeline(pipeline.clone(), &[("target", "box")]);
     assert_eq!(skipped_inputs_of(&h, "post"), vec![Vec::<String>::new()]);
@@ -144,7 +177,11 @@ fn step_whose_after_deps_are_all_skipped_is_skipped() {
 fn steps_with_no_skipped_upstream_get_empty_skipped_inputs() {
     let h = run_merged(&[("target", "box")]);
     for step in ["src", "seg_box"] {
-        assert_eq!(skipped_inputs_of(&h, step), vec![Vec::<String>::new()], "{step}");
+        assert_eq!(
+            skipped_inputs_of(&h, step),
+            vec![Vec::<String>::new()],
+            "{step}"
+        );
     }
 }
 
@@ -154,11 +191,19 @@ fn pipeline_without_branches_sends_empty_skipped_inputs() {
         .step("src", &[])
         .step_with("seg_a", &["src"], StepOpts::new().input("image", "src"))
         .step_with("seg_b", &["src"], StepOpts::new().input("image", "src"))
-        .step_with("cmp", &["seg_a", "seg_b"], StepOpts::new().input("a", "seg_a").input("b", "seg_b"));
+        .step_with(
+            "cmp",
+            &["seg_a", "seg_b"],
+            StepOpts::new().input("a", "seg_a").input("b", "seg_b"),
+        );
     let h = run_pipeline(pipeline, &[]);
     assert_eq!(h.commands("r1"), vec!["src", "seg_a", "seg_b", "cmp"]);
     for step in ["src", "seg_a", "seg_b", "cmp"] {
-        assert_eq!(skipped_inputs_of(&h, step), vec![Vec::<String>::new()], "{step}");
+        assert_eq!(
+            skipped_inputs_of(&h, step),
+            vec![Vec::<String>::new()],
+            "{step}"
+        );
     }
     assert_eq!(h.finished("r1"), vec![Outcome::Completed]);
 }
@@ -172,7 +217,8 @@ fn run_rejects_output_of_merge_step_that_is_always_skipped() {
         assert_eq!(reasons.len(), 1, "params={params:?}: {out:?}");
         assert!(reasons[0].contains("drawn"), "{}", reasons[0]);
         assert!(
-            !out.iter().any(|a| matches!(a, Action::Accepted { .. } | Action::Command { .. })),
+            !out.iter()
+                .any(|a| matches!(a, Action::Accepted { .. } | Action::Command { .. })),
             "{out:?}"
         );
         assert_eq!(h.sched.next_deadline(), None, "nothing in flight");

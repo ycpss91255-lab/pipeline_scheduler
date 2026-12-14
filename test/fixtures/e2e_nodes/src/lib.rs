@@ -22,7 +22,9 @@ pub fn process(prefix: &str, input: &str) -> String {
 }
 
 pub fn request_id_of(data: &str) -> String {
-    data.split_once('|').map(|(r, _)| r.to_string()).unwrap_or_default()
+    data.split_once('|')
+        .map(|(r, _)| r.to_string())
+        .unwrap_or_default()
 }
 
 pub fn payload_of(data: &str) -> &str {

@@ -37,11 +37,23 @@ fn example_table() -> Vec<Entry> {
         e("src", "frame", "/vision/vision_v1/src/frame"),
         e("seg_a", "frame", "/vision/vision_v1/src/frame"),
         e("seg_b", "frame", "/vision/vision_v1/src/frame"),
-        e("seg_a", "segmentation", "/vision/vision_v1/seg_a/segmentation"),
+        e(
+            "seg_a",
+            "segmentation",
+            "/vision/vision_v1/seg_a/segmentation",
+        ),
         e("cmp", "target", "/vision/vision_v1/seg_a/segmentation"),
-        e("seg_b", "segmentation", "/vision/vision_v1/seg_b/segmentation"),
+        e(
+            "seg_b",
+            "segmentation",
+            "/vision/vision_v1/seg_b/segmentation",
+        ),
         e("cmp", "reference", "/vision/vision_v1/seg_b/segmentation"),
-        e("depth", "segmentation", "/vision/vision_v1/seg_a/segmentation"),
+        e(
+            "depth",
+            "segmentation",
+            "/vision/vision_v1/seg_a/segmentation",
+        ),
         e("seg_a", "prompt", "/vision/prompt/a"),
         e("seg_b", "prompt", "/vision/prompt/b"),
         e("cmp", "result", "/vision/vision_v1/cmp/result"),
@@ -79,7 +91,11 @@ fn contract_example_applies_only_own_entries() {
         sorted(vec![
             ch(Direction::Input, "frame", "/vision/vision_v1/src/frame"),
             ch(Direction::Input, "prompt", "/vision/prompt/a"),
-            ch(Direction::Output, "segmentation", "/vision/vision_v1/seg_a/segmentation"),
+            ch(
+                Direction::Output,
+                "segmentation",
+                "/vision/vision_v1/seg_a/segmentation"
+            ),
         ])
     );
 }

@@ -18,14 +18,20 @@ fn unneeded_step_is_skipped_and_request_completes() {
     h.send(run(&["2d"], 0));
     h.advance_to(1000);
 
-    assert_eq!(h.command_count("r1", "depth"), 0, "depth is not needed for 2d");
+    assert_eq!(
+        h.command_count("r1", "depth"),
+        0,
+        "depth is not needed for 2d"
+    );
     let log = h.log("r1");
     let depth: Vec<_> = log.iter().filter(|r| r.step == "depth").collect();
     assert_eq!(depth.len(), 1);
     assert_eq!(depth[0].state, StepState::Skipped);
     for step in ["src", "seg_a", "seg_b", "cmp"] {
         assert_eq!(h.command_count("r1", step), 1, "{step} is needed for 2d");
-        assert!(log.iter().any(|r| r.step == step && r.state == StepState::Done));
+        assert!(log
+            .iter()
+            .any(|r| r.step == step && r.state == StepState::Done));
     }
     assert_eq!(h.finished("r1"), vec![Outcome::Completed]);
 }
@@ -56,7 +62,11 @@ fn empty_outputs_runs_everything() {
     h.advance_to(1000);
 
     for step in ["src", "seg_a", "seg_b", "cmp", "depth"] {
-        assert_eq!(h.command_count("r1", step), 1, "{step} must run when outputs is empty");
+        assert_eq!(
+            h.command_count("r1", step),
+            1,
+            "{step} must run when outputs is empty"
+        );
     }
     assert!(h.log("r1").iter().all(|r| r.state != StepState::Skipped));
     assert_eq!(h.finished("r1"), vec![Outcome::Completed]);
@@ -69,9 +79,16 @@ fn unknown_output_rejects_request_with_reason() {
 
     let reasons = rejections(&out);
     assert_eq!(reasons.len(), 1, "exactly one rejection: {out:?}");
-    assert!(reasons[0].contains("nope"), "reason names the bad output: {}", reasons[0]);
     assert!(
-        !out.iter().any(|a| matches!(a, Action::Accepted { .. } | Action::Command { .. } | Action::Log(_))),
+        reasons[0].contains("nope"),
+        "reason names the bad output: {}",
+        reasons[0]
+    );
+    assert!(
+        !out.iter().any(|a| matches!(
+            a,
+            Action::Accepted { .. } | Action::Command { .. } | Action::Log(_)
+        )),
         "a rejected request is not accepted: {out:?}"
     );
 

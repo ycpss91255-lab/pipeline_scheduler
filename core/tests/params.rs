@@ -24,7 +24,10 @@ fn params_go_unchanged_into_every_command() {
     let given = [("level", "3"), ("mode", "fast")];
     let mut cmds = commands(&s.handle(run_on(P, &[], 0, &given), 0));
     cmds.extend(commands(&s.handle(status("r1", "a", StepState::Done), 10)));
-    assert_eq!(cmds, vec![("a".to_string(), kv(&given)), ("b".to_string(), kv(&given))]);
+    assert_eq!(
+        cmds,
+        vec![("a".to_string(), kv(&given)), ("b".to_string(), kv(&given))]
+    );
 }
 
 #[test]
@@ -47,7 +50,11 @@ fn undeclared_key_is_rejected_naming_it() {
     let out = s.handle(run_on(P, &[], 0, &[("level", "3"), ("colour", "red")]), 0);
     let reasons = rejections(&out);
     assert_eq!(reasons.len(), 1, "{out:?}");
-    assert!(reasons[0].contains("colour"), "reason names the key: {}", reasons[0]);
+    assert!(
+        reasons[0].contains("colour"),
+        "reason names the key: {}",
+        reasons[0]
+    );
     assert_eq!(out.len(), 1, "no Accepted, Command or Log: {out:?}");
     assert_eq!(s.next_deadline(), None);
 }

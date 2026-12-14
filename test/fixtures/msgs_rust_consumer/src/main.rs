@@ -31,8 +31,18 @@ fn main() {
     let e = &wiring.entries[0];
     println!(
         "cmd={}/{}/{}/{}ms param={}={} entry={}.{}->{} status={}/{}/{}ms/{}",
-        cmd.request_id, cmd.step, cmd.mode, cmd.timeout_ms, p.key, p.value,
-        e.step, e.port, e.topic,
-        status.state, status.detail, status.duration_ms, status.stamp.sec
+        cmd.request_id,
+        cmd.step,
+        cmd.mode,
+        cmd.timeout_ms,
+        p.key,
+        p.value,
+        e.step,
+        e.port,
+        e.topic,
+        status.state,
+        status.detail,
+        status.duration_ms,
+        status.stamp.sec
     );
 }

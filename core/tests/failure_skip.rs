@@ -4,7 +4,10 @@ use common::*;
 use pipeline_scheduler_core::{Action, Outcome, Pipeline, StepState};
 
 fn chain3() -> Pipeline {
-    Pipeline::new(P, DEFAULT_TIMEOUT).step("a", &[]).step("b", &["a"]).step("c", &["b"])
+    Pipeline::new(P, DEFAULT_TIMEOUT)
+        .step("a", &[])
+        .step("b", &["a"])
+        .step("c", &["b"])
 }
 
 #[test]
@@ -19,7 +22,10 @@ fn failure_skips_every_downstream_step_then_finishes() {
             Action::Log(rec_detail("r1", "a", StepState::Failed, 25, "no device")),
             Action::Log(skipped_after("r1", "b", "a")),
             Action::Log(skipped_after("r1", "c", "a")),
-            Action::Finished { request_id: "r1".into(), outcome: Outcome::Failed },
+            Action::Finished {
+                request_id: "r1".into(),
+                outcome: Outcome::Failed
+            },
         ]
     );
 }
@@ -39,7 +45,10 @@ fn failure_in_middle_skips_only_what_is_left() {
         "a is DONE and is not logged again"
     );
     assert_eq!(finished_in(&out, "r1"), vec![Outcome::Failed]);
-    assert!(!out.iter().any(|a| matches!(a, Action::Command { .. })), "{out:?}");
+    assert!(
+        !out.iter().any(|a| matches!(a, Action::Command { .. })),
+        "{out:?}"
+    );
 }
 
 #[test]
@@ -55,18 +64,37 @@ fn failure_in_a_branch_skips_its_downstream_steps() {
     let out = h.send(failed("r1", "seg_a", "no mask"));
 
     let log = logs_in(&out);
-    assert!(log.contains(&skipped_after("r1", "cmp", "seg_a")), "{log:?}");
-    assert!(log.contains(&skipped_after("r1", "depth", "seg_a")), "{log:?}");
     assert!(
-        log.iter().all(|r| !(r.state == StepState::Skipped && (r.step == "src" || r.step == "seg_a"))),
+        log.contains(&skipped_after("r1", "cmp", "seg_a")),
         "{log:?}"
     );
-    assert_eq!(out.last(), Some(&Action::Finished { request_id: "r1".into(), outcome: Outcome::Failed }));
-    assert!(log.iter().all(|r| r.step != "seg_b"), "running sibling is not logged: {log:?}");
+    assert!(
+        log.contains(&skipped_after("r1", "depth", "seg_a")),
+        "{log:?}"
+    );
+    assert!(
+        log.iter()
+            .all(|r| !(r.state == StepState::Skipped && (r.step == "src" || r.step == "seg_a"))),
+        "{log:?}"
+    );
+    assert_eq!(
+        out.last(),
+        Some(&Action::Finished {
+            request_id: "r1".into(),
+            outcome: Outcome::Failed
+        })
+    );
+    assert!(
+        log.iter().all(|r| r.step != "seg_b"),
+        "running sibling is not logged: {log:?}"
+    );
 
     let late = h.advance_to(1000);
     assert!(late.is_empty(), "{late:?}");
-    assert!(h.log("r1").iter().all(|r| r.step != "seg_b" || r.state == StepState::Started));
+    assert!(h
+        .log("r1")
+        .iter()
+        .all(|r| r.step != "seg_b" || r.state == StepState::Started));
     assert_eq!(h.command_count("r1", "cmp"), 0);
     assert_eq!(h.command_count("r1", "depth"), 0);
     assert_eq!(h.finished("r1"), vec![Outcome::Failed]);
@@ -103,10 +131,25 @@ fn unrelated_steps_not_commanded_are_skipped_as_request_failed() {
         out,
         vec![
             Action::Log(rec_detail("r1", "a", StepState::Failed, 10, "boom")),
-            Action::Log(rec_detail("r1", "c", StepState::Skipped, 0, "request failed")),
-            Action::Log(rec_detail("r1", "d", StepState::Skipped, 0, "request failed")),
+            Action::Log(rec_detail(
+                "r1",
+                "c",
+                StepState::Skipped,
+                0,
+                "request failed"
+            )),
+            Action::Log(rec_detail(
+                "r1",
+                "d",
+                StepState::Skipped,
+                0,
+                "request failed"
+            )),
             Action::Log(skipped_after("r1", "e", "a")),
-            Action::Finished { request_id: "r1".into(), outcome: Outcome::Failed },
+            Action::Finished {
+                request_id: "r1".into(),
+                outcome: Outcome::Failed
+            },
         ],
         "b is running and gets no record; others in declaration order"
     );
