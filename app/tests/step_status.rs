@@ -1,4 +1,6 @@
-use pipeline_scheduler_app::{state_code, state_from_code, step_status, InvalidStateCode, Stamp, StepStatusMsg};
+use pipeline_scheduler_app::{
+    state_code, state_from_code, step_status, InvalidStateCode, Stamp, StepStatusMsg,
+};
 use pipeline_scheduler_core::{LogRecord, StepState};
 
 const CODES: [(StepState, u8); 5] = [
@@ -10,10 +12,19 @@ const CODES: [(StepState, u8); 5] = [
 ];
 
 fn record(state: StepState, duration_ms: u64, detail: &str) -> LogRecord {
-    LogRecord { request_id: "r4".into(), step: "cmp".into(), state, duration_ms, detail: detail.into() }
+    LogRecord {
+        request_id: "r4".into(),
+        step: "cmp".into(),
+        state,
+        duration_ms,
+        detail: detail.into(),
+    }
 }
 
-const STAMP: Stamp = Stamp { sec: 1_796_745_600, nanosec: 7 };
+const STAMP: Stamp = Stamp {
+    sec: 1_796_745_600,
+    nanosec: 7,
+};
 
 #[test]
 fn state_codes_follow_the_message() {
@@ -25,7 +36,10 @@ fn state_codes_follow_the_message() {
 #[test]
 fn log_record_becomes_step_status() {
     assert_eq!(
-        step_status(&record(StepState::Skipped, 0, "upstream seg_a failed"), STAMP),
+        step_status(
+            &record(StepState::Skipped, 0, "upstream seg_a failed"),
+            STAMP
+        ),
         StepStatusMsg {
             request_id: "r4".into(),
             step: "cmp".into(),
@@ -48,7 +62,10 @@ fn every_state_and_duration_is_carried() {
 
 #[test]
 fn too_long_duration_saturates_at_u32_max() {
-    let msg = step_status(&record(StepState::Timeout, u64::from(u32::MAX) + 10, ""), STAMP);
+    let msg = step_status(
+        &record(StepState::Timeout, u64::from(u32::MAX) + 10, ""),
+        STAMP,
+    );
     assert_eq!(msg.duration_ms, u32::MAX);
 }
 

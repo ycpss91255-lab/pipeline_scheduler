@@ -103,11 +103,16 @@ fn plan() -> PipelinePlan {
 }
 
 fn step<'a>(plan: &'a PipelinePlan, name: &str) -> &'a StepPlan {
-    plan.steps.iter().find(|s| s.name == name).unwrap_or_else(|| panic!("no step {name}"))
+    plan.steps
+        .iter()
+        .find(|s| s.name == name)
+        .unwrap_or_else(|| panic!("no step {name}"))
 }
 
 fn pairs(v: &[(&str, &str)]) -> Vec<(String, String)> {
-    v.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
+    v.iter()
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+        .collect()
 }
 
 fn strings(v: &[&str]) -> Vec<String> {
@@ -117,7 +122,10 @@ fn strings(v: &[&str]) -> Vec<String> {
 #[test]
 fn plan_maps_each_wired_input_port_to_its_source_step_in_wire_order() {
     let p = plan();
-    assert_eq!(step(&p, "cmp").inputs, pairs(&[("b", "seg_point"), ("a", "seg_box")]));
+    assert_eq!(
+        step(&p, "cmp").inputs,
+        pairs(&[("b", "seg_point"), ("a", "seg_box")])
+    );
     assert_eq!(step(&p, "seg_point").inputs, pairs(&[("image", "src")]));
 }
 
@@ -130,7 +138,11 @@ fn plan_inputs_leave_out_external_inputs() {
 fn plan_inputs_leave_out_after_edges() {
     let p = plan();
     assert!(step(&p, "cmp").deps.contains(&"src".to_string()));
-    assert!(step(&p, "cmp").inputs.iter().all(|(_, from)| from != "src"), "{:?}", step(&p, "cmp").inputs);
+    assert!(
+        step(&p, "cmp").inputs.iter().all(|(_, from)| from != "src"),
+        "{:?}",
+        step(&p, "cmp").inputs
+    );
     assert!(step(&p, "src").inputs.is_empty());
 }
 
@@ -159,7 +171,11 @@ fn cmp_skipped_inputs(params: &[(&str, &str)]) -> Vec<String> {
     for seg in ["seg_box", "seg_point"] {
         all.extend(s.handle(done(seg), 2));
     }
-    let msgs: Vec<_> = all.iter().filter_map(step_command).filter(|m| m.step == "cmp").collect();
+    let msgs: Vec<_> = all
+        .iter()
+        .filter_map(step_command)
+        .filter(|m| m.step == "cmp")
+        .collect();
     assert_eq!(msgs.len(), 1, "{all:?}");
     msgs[0].skipped_inputs.clone()
 }
@@ -181,7 +197,10 @@ fn step_command_carries_skipped_inputs() {
         timeout_ms: 100,
         skipped_inputs: strings(&["b", "c"]),
     };
-    assert_eq!(step_command(&action).expect("command").skipped_inputs, strings(&["b", "c"]));
+    assert_eq!(
+        step_command(&action).expect("command").skipped_inputs,
+        strings(&["b", "c"])
+    );
 }
 
 #[test]
@@ -194,5 +213,8 @@ fn step_command_without_skipped_ports_has_empty_skipped_inputs() {
         timeout_ms: 100,
         skipped_inputs: vec![],
     };
-    assert!(step_command(&action).expect("command").skipped_inputs.is_empty());
+    assert!(step_command(&action)
+        .expect("command")
+        .skipped_inputs
+        .is_empty());
 }

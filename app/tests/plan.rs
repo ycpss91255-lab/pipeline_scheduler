@@ -1,6 +1,8 @@
 use pipeline_scheduler_app::{PipelinePlan, StepPlan};
 use pipeline_scheduler_contract::{ModuleSpec, PipelineConfig};
-use pipeline_scheduler_core::{Action, Event, Mode, Outcome, RunRequest, Scheduler, StepState, StepStatus};
+use pipeline_scheduler_core::{
+    Action, Event, Mode, Outcome, RunRequest, Scheduler, StepState, StepStatus,
+};
 
 fn modules() -> Vec<ModuleSpec> {
     [
@@ -118,7 +120,10 @@ fn strings(v: &[&str]) -> Vec<String> {
 }
 
 fn step<'a>(plan: &'a PipelinePlan, name: &str) -> &'a StepPlan {
-    plan.steps.iter().find(|s| s.name == name).unwrap_or_else(|| panic!("no step {name}"))
+    plan.steps
+        .iter()
+        .find(|s| s.name == name)
+        .unwrap_or_else(|| panic!("no step {name}"))
 }
 
 #[test]
@@ -151,7 +156,10 @@ fn external_input_adds_no_dependency() {
 
 #[test]
 fn deps_are_wire_upstreams_then_after_without_duplicates() {
-    assert_eq!(step(&plan(), "cmp").deps, strings(&["seg_b", "seg_a", "camera"]));
+    assert_eq!(
+        step(&plan(), "cmp").deps,
+        strings(&["seg_b", "seg_a", "camera"])
+    );
 }
 
 #[test]
@@ -205,7 +213,10 @@ fn several_wires_from_one_upstream_give_one_dependency() {
 fn outputs_map_to_their_steps_in_config_order() {
     assert_eq!(
         plan().outputs,
-        vec![("result".to_string(), "cmp".to_string()), ("mask_a".to_string(), "seg_a".to_string())]
+        vec![
+            ("result".to_string(), "cmp".to_string()),
+            ("mask_a".to_string(), "seg_a".to_string())
+        ]
     );
 }
 
@@ -214,7 +225,10 @@ fn step_accepts_its_module_request_params() {
     let p = plan();
     assert!(step(&p, "camera").accepts.is_empty());
     assert_eq!(step(&p, "seg_a").accepts, strings(&["seg_threshold"]));
-    assert_eq!(step(&p, "cmp").accepts, strings(&["storage_level", "cmp_mode"]));
+    assert_eq!(
+        step(&p, "cmp").accepts,
+        strings(&["storage_level", "cmp_mode"])
+    );
 }
 
 fn scheduler() -> Scheduler {
@@ -226,7 +240,10 @@ fn run(outputs: &[&str], params: &[(&str, &str)]) -> Event {
         pipeline: "vis".into(),
         outputs: strings(outputs),
         deadline_ms: 0,
-        params: params.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+        params: params
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect(),
     })
 }
 
@@ -259,7 +276,10 @@ fn core_pipeline_follows_the_config_dependencies() {
     assert!(commanded(&s.handle(done("seg_a"), 2)).is_empty());
     assert_eq!(commanded(&s.handle(done("seg_b"), 3)), strings(&["cmp"]));
     let out = s.handle(done("cmp"), 4);
-    assert!(out.contains(&Action::Finished { request_id: "r1".into(), outcome: Outcome::Completed }));
+    assert!(out.contains(&Action::Finished {
+        request_id: "r1".into(),
+        outcome: Outcome::Completed
+    }));
 }
 
 #[test]
@@ -281,7 +301,12 @@ fn core_pipeline_uses_the_step_timeout() {
 fn core_pipeline_knows_the_outputs() {
     let mut s = scheduler();
     let out = s.handle(run(&["mask_a"], &[]), 0);
-    assert_eq!(out[0], Action::Accepted { request_id: "r1".into() });
+    assert_eq!(
+        out[0],
+        Action::Accepted {
+            request_id: "r1".into()
+        }
+    );
     for skipped in ["seg_b", "cmp"] {
         assert!(
             out.iter().any(|a| matches!(a, Action::Log(r) if r.step == skipped && r.state == StepState::Skipped)),
@@ -294,7 +319,12 @@ fn core_pipeline_knows_the_outputs() {
 fn core_pipeline_accepts_declared_request_params_only() {
     let mut s = scheduler();
     let out = s.handle(run(&[], &[("storage_level", "2")]), 0);
-    assert_eq!(out[0], Action::Accepted { request_id: "r1".into() });
+    assert_eq!(
+        out[0],
+        Action::Accepted {
+            request_id: "r1".into()
+        }
+    );
     assert!(out.contains(&Action::Command {
         request_id: "r1".into(),
         step: "camera".into(),
@@ -305,5 +335,8 @@ fn core_pipeline_accepts_declared_request_params_only() {
     }));
 
     let out = s.handle(run(&[], &[("not_declared", "1")]), 1);
-    assert!(matches!(&out[..], [Action::Rejected { reason }] if reason.contains("not_declared")), "{out:?}");
+    assert!(
+        matches!(&out[..], [Action::Rejected { reason }] if reason.contains("not_declared")),
+        "{out:?}"
+    );
 }

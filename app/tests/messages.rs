@@ -1,4 +1,6 @@
-use pipeline_scheduler_app::{mode_code, run_response, step_command, RunResponseMsg, StepCommandMsg, MODE_ONCE};
+use pipeline_scheduler_app::{
+    mode_code, run_response, step_command, RunResponseMsg, StepCommandMsg, MODE_ONCE,
+};
 use pipeline_scheduler_core::{Action, LogRecord, Mode, Outcome, StepState};
 
 fn command() -> Action {
@@ -6,7 +8,10 @@ fn command() -> Action {
         request_id: "r3".into(),
         step: "seg_a".into(),
         mode: Mode::Once,
-        params: vec![("storage_level".into(), "2".into()), ("cmp_mode".into(), "fast".into())],
+        params: vec![
+            ("storage_level".into(), "2".into()),
+            ("cmp_mode".into(), "fast".into()),
+        ],
         timeout_ms: 800,
         skipped_inputs: vec![],
     }
@@ -26,7 +31,10 @@ fn command_becomes_step_command() {
             request_id: "r3".into(),
             step: "seg_a".into(),
             mode: 1,
-            params: vec![("storage_level".into(), "2".into()), ("cmp_mode".into(), "fast".into())],
+            params: vec![
+                ("storage_level".into(), "2".into()),
+                ("cmp_mode".into(), "fast".into())
+            ],
             timeout_ms: 800,
             skipped_inputs: vec![],
         })
@@ -45,16 +53,28 @@ fn command_timeout_saturates_at_u32_max() {
 #[test]
 fn accepted_becomes_accepted_response() {
     assert_eq!(
-        run_response(&Action::Accepted { request_id: "r3".into() }),
-        Some(RunResponseMsg { request_id: "r3".into(), accepted: true, reason: String::new() })
+        run_response(&Action::Accepted {
+            request_id: "r3".into()
+        }),
+        Some(RunResponseMsg {
+            request_id: "r3".into(),
+            accepted: true,
+            reason: String::new()
+        })
     );
 }
 
 #[test]
 fn rejected_becomes_refusal_with_empty_request_id() {
     assert_eq!(
-        run_response(&Action::Rejected { reason: "unknown pipeline 'x'".into() }),
-        Some(RunResponseMsg { request_id: String::new(), accepted: false, reason: "unknown pipeline 'x'".into() })
+        run_response(&Action::Rejected {
+            reason: "unknown pipeline 'x'".into()
+        }),
+        Some(RunResponseMsg {
+            request_id: String::new(),
+            accepted: false,
+            reason: "unknown pipeline 'x'".into()
+        })
     );
 }
 
@@ -67,8 +87,13 @@ fn other_actions_map_to_nothing() {
         duration_ms: 1,
         detail: String::new(),
     });
-    let finished = Action::Finished { request_id: "r3".into(), outcome: Outcome::Completed };
-    let accepted = Action::Accepted { request_id: "r3".into() };
+    let finished = Action::Finished {
+        request_id: "r3".into(),
+        outcome: Outcome::Completed,
+    };
+    let accepted = Action::Accepted {
+        request_id: "r3".into(),
+    };
 
     assert_eq!(run_response(&command()), None);
     assert_eq!(run_response(&log), None);

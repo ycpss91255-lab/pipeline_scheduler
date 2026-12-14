@@ -1,5 +1,9 @@
-use pipeline_scheduler_app::{build_scheduler, check_startup, StartupError, StartupReport, StartupWarning};
-use pipeline_scheduler_contract::{Endpoint, ModuleSpec, PipelineConfig, Ref, WiringError, WiringWarning};
+use pipeline_scheduler_app::{
+    build_scheduler, check_startup, StartupError, StartupReport, StartupWarning,
+};
+use pipeline_scheduler_contract::{
+    Endpoint, ModuleSpec, PipelineConfig, Ref, WiringError, WiringWarning,
+};
 use pipeline_scheduler_core::{Action, Event, RunRequest};
 
 const NS: &str = "vision";
@@ -97,25 +101,39 @@ fn with_unused(name: &str, extra: &str) -> PipelineConfig {
 
 #[test]
 fn valid_configs_give_an_empty_report() {
-    let report = check_startup(&[chain("p1", "a1", "b1"), chain("p2", "a2", "b2")], &modules(), NS);
+    let report = check_startup(
+        &[chain("p1", "a1", "b1"), chain("p2", "a2", "b2")],
+        &modules(),
+        NS,
+    );
     assert_eq!(report, StartupReport::default());
     assert!(report.is_ok());
 }
 
 #[test]
 fn wiring_errors_are_reported_with_their_pipeline() {
-    let report = check_startup(&[chain("good", "a", "b"), broken("bad", "x")], &modules(), NS);
+    let report = check_startup(
+        &[chain("good", "a", "b"), broken("bad", "x")],
+        &modules(),
+        NS,
+    );
     assert!(!report.is_ok());
     assert_eq!(
         report.errors,
         vec![
             StartupError::Wiring {
                 pipeline: "bad".into(),
-                error: WiringError::UnknownStep { step: "ghost".into(), at: Ref::Output { name: "out".into() } },
+                error: WiringError::UnknownStep {
+                    step: "ghost".into(),
+                    at: Ref::Output { name: "out".into() }
+                },
             },
             StartupError::Wiring {
                 pipeline: "bad".into(),
-                error: WiringError::UnconnectedInput { step: "x".into(), port: "in".into() },
+                error: WiringError::UnconnectedInput {
+                    step: "x".into(),
+                    port: "in".into()
+                },
             },
         ]
     );
@@ -123,23 +141,44 @@ fn wiring_errors_are_reported_with_their_pipeline() {
 
 #[test]
 fn step_name_used_by_two_pipelines_is_an_error() {
-    let report = check_startup(&[chain("p1", "cam", "b1"), chain("p2", "cam", "b2")], &modules(), NS);
+    let report = check_startup(
+        &[chain("p1", "cam", "b1"), chain("p2", "cam", "b2")],
+        &modules(),
+        NS,
+    );
     assert_eq!(
         report.errors,
-        vec![StartupError::StepNameShared { step: "cam".into(), pipelines: vec!["p1".into(), "p2".into()] }]
+        vec![StartupError::StepNameShared {
+            step: "cam".into(),
+            pipelines: vec!["p1".into(), "p2".into()]
+        }]
     );
 }
 
 #[test]
 fn pipeline_name_used_twice_is_an_error() {
-    let report = check_startup(&[chain("p", "a1", "b1"), chain("p", "a2", "b2")], &modules(), NS);
-    assert_eq!(report.errors, vec![StartupError::DuplicatePipeline { pipeline: "p".into() }]);
+    let report = check_startup(
+        &[chain("p", "a1", "b1"), chain("p", "a2", "b2")],
+        &modules(),
+        NS,
+    );
+    assert_eq!(
+        report.errors,
+        vec![StartupError::DuplicatePipeline {
+            pipeline: "p".into()
+        }]
+    );
 }
 
 #[test]
 fn every_error_of_every_pipeline_is_reported() {
     let report = check_startup(
-        &[broken("bad1", "x1"), chain("p1", "cam", "b1"), broken("bad2", "x2"), chain("p2", "cam", "b2")],
+        &[
+            broken("bad1", "x1"),
+            chain("p1", "cam", "b1"),
+            broken("bad2", "x2"),
+            chain("p2", "cam", "b2"),
+        ],
         &modules(),
         NS,
     );
@@ -152,9 +191,10 @@ fn every_error_of_every_pipeline_is_reported() {
         })
         .collect();
     assert_eq!(wiring_pipelines, vec!["bad1", "bad1", "bad2", "bad2"]);
-    assert!(report
-        .errors
-        .contains(&StartupError::StepNameShared { step: "cam".into(), pipelines: vec!["p1".into(), "p2".into()] }));
+    assert!(report.errors.contains(&StartupError::StepNameShared {
+        step: "cam".into(),
+        pipelines: vec!["p1".into(), "p2".into()]
+    }));
 }
 
 #[test]
@@ -164,17 +204,29 @@ fn warnings_come_separately_and_are_not_errors() {
     assert!(report.is_ok());
     assert_eq!(
         report.warnings,
-        vec![StartupWarning { pipeline: "p".into(), warning: WiringWarning::UnusedStep { step: "idle".into() } }]
+        vec![StartupWarning {
+            pipeline: "p".into(),
+            warning: WiringWarning::UnusedStep {
+                step: "idle".into()
+            }
+        }]
     );
 }
 
 #[test]
 fn warnings_are_kept_when_there_are_errors() {
-    let report = check_startup(&[with_unused("p", "idle"), broken("bad", "x")], &modules(), NS);
+    let report = check_startup(
+        &[with_unused("p", "idle"), broken("bad", "x")],
+        &modules(),
+        NS,
+    );
     assert!(!report.errors.is_empty());
-    assert!(report
-        .warnings
-        .contains(&StartupWarning { pipeline: "p".into(), warning: WiringWarning::UnusedStep { step: "idle".into() } }));
+    assert!(report.warnings.contains(&StartupWarning {
+        pipeline: "p".into(),
+        warning: WiringWarning::UnusedStep {
+            step: "idle".into()
+        }
+    }));
 }
 
 #[test]
@@ -186,7 +238,11 @@ fn errors_display_their_pipeline() {
 
 #[test]
 fn build_scheduler_refuses_to_start_with_errors() {
-    let Err(report) = build_scheduler(&[chain("p1", "cam", "b1"), chain("p2", "cam", "b2")], &modules(), NS) else {
+    let Err(report) = build_scheduler(
+        &[chain("p1", "cam", "b1"), chain("p2", "cam", "b2")],
+        &modules(),
+        NS,
+    ) else {
         panic!("must refuse to start");
     };
     assert_eq!(report.errors.len(), 1);
@@ -194,14 +250,28 @@ fn build_scheduler_refuses_to_start_with_errors() {
 
 #[test]
 fn build_scheduler_runs_valid_configs_and_returns_warnings() {
-    let (mut scheduler, warnings) =
-        build_scheduler(&[chain("p1", "a1", "b1"), with_unused("p2", "idle")], &modules(), NS).expect("valid");
+    let (mut scheduler, warnings) = build_scheduler(
+        &[chain("p1", "a1", "b1"), with_unused("p2", "idle")],
+        &modules(),
+        NS,
+    )
+    .expect("valid");
     assert_eq!(warnings.len(), 1);
     let out = scheduler.handle(
-        Event::Run(RunRequest { pipeline: "p1".into(), outputs: vec![], deadline_ms: 0, params: vec![] }),
+        Event::Run(RunRequest {
+            pipeline: "p1".into(),
+            outputs: vec![],
+            deadline_ms: 0,
+            params: vec![],
+        }),
         0,
     );
-    assert_eq!(out[0], Action::Accepted { request_id: "r1".into() });
+    assert_eq!(
+        out[0],
+        Action::Accepted {
+            request_id: "r1".into()
+        }
+    );
 }
 
 fn chain_on_topic(name: &str, topic: &str) -> PipelineConfig {
@@ -211,7 +281,10 @@ fn chain_on_topic(name: &str, topic: &str) -> PipelineConfig {
 }
 
 fn ep(step: &str, port: &str) -> Endpoint {
-    Endpoint { step: step.into(), port: port.into() }
+    Endpoint {
+        step: step.into(),
+        port: port.into(),
+    }
 }
 
 #[test]
@@ -232,7 +305,11 @@ fn topic_collisions_are_errors() {
 
 #[test]
 fn topics_are_checked_under_the_given_namespace() {
-    let report = check_startup(&[chain_on_topic("p", "/vision/p/b/out")], &modules(), "other");
+    let report = check_startup(
+        &[chain_on_topic("p", "/vision/p/b/out")],
+        &modules(),
+        "other",
+    );
     assert!(report.is_ok(), "{report:?}");
 }
 
@@ -250,13 +327,19 @@ fn named_chain_on_topic(name: &str, topic: &str) -> PipelineConfig {
 }
 
 fn port(pipeline: &str, step: &str, name: &str) -> PipelinePort {
-    PipelinePort { pipeline: pipeline.into(), port: ep(step, name) }
+    PipelinePort {
+        pipeline: pipeline.into(),
+        port: ep(step, name),
+    }
 }
 
 #[test]
 fn output_topic_shared_by_two_pipelines_is_an_error() {
     let report = check_startup(
-        &[named_chain_on_topic("p1", "/shared"), named_chain_on_topic("p2", "/shared")],
+        &[
+            named_chain_on_topic("p1", "/shared"),
+            named_chain_on_topic("p2", "/shared"),
+        ],
         &modules(),
         NS,
     );
@@ -273,7 +356,10 @@ fn output_topic_shared_by_two_pipelines_is_an_error() {
 #[test]
 fn generated_topic_of_another_pipeline_counts() {
     let report = check_startup(
-        &[chain("p1", "p1_a", "p1_b"), named_chain_on_topic("p2", "/vision/p1/p1_b/out")],
+        &[
+            chain("p1", "p1_a", "p1_b"),
+            named_chain_on_topic("p2", "/vision/p1/p1_b/out"),
+        ],
         &modules(),
         NS,
     );
@@ -302,26 +388,40 @@ fn three_pipelines_on_one_topic_give_one_error_per_later_pipeline() {
         .errors
         .iter()
         .filter_map(|e| match e {
-            StartupError::SharedTopic { first, second, .. } => Some((first.pipeline.clone(), second.pipeline.clone())),
+            StartupError::SharedTopic { first, second, .. } => {
+                Some((first.pipeline.clone(), second.pipeline.clone()))
+            }
             _ => None,
         })
         .collect();
-    assert_eq!(pairs, vec![("p1".into(), "p2".into()), ("p1".into(), "p3".into())]);
+    assert_eq!(
+        pairs,
+        vec![("p1".into(), "p2".into()), ("p1".into(), "p3".into())]
+    );
 }
 
 #[test]
 fn shared_topic_error_names_both_pipelines_and_the_topic() {
     let report = check_startup(
-        &[named_chain_on_topic("p1", "/shared"), named_chain_on_topic("p2", "/shared")],
+        &[
+            named_chain_on_topic("p1", "/shared"),
+            named_chain_on_topic("p2", "/shared"),
+        ],
         &modules(),
         NS,
     );
     let text = report.errors[0].to_string();
-    assert!(text.contains("/shared") && text.contains("p1") && text.contains("p2"), "{text}");
+    assert!(
+        text.contains("/shared") && text.contains("p1") && text.contains("p2"),
+        "{text}"
+    );
 }
 
 #[test]
 fn build_scheduler_refuses_a_topic_shared_by_pipelines() {
-    let configs = [named_chain_on_topic("p1", "/shared"), named_chain_on_topic("p2", "/shared")];
+    let configs = [
+        named_chain_on_topic("p1", "/shared"),
+        named_chain_on_topic("p2", "/shared"),
+    ];
     assert!(build_scheduler(&configs, &modules(), NS).is_err());
 }

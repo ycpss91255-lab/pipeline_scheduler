@@ -45,7 +45,14 @@ pub fn mode_code(mode: Mode) -> u8 {
 
 pub fn step_command(action: &Action) -> Option<StepCommandMsg> {
     match action {
-        Action::Command { request_id, step, mode, params, timeout_ms, skipped_inputs } => Some(StepCommandMsg {
+        Action::Command {
+            request_id,
+            step,
+            mode,
+            params,
+            timeout_ms,
+            skipped_inputs,
+        } => Some(StepCommandMsg {
             request_id: request_id.clone(),
             step: step.clone(),
             mode: mode_code(*mode),
@@ -59,12 +66,16 @@ pub fn step_command(action: &Action) -> Option<StepCommandMsg> {
 
 pub fn run_response(action: &Action) -> Option<RunResponseMsg> {
     match action {
-        Action::Accepted { request_id } => {
-            Some(RunResponseMsg { request_id: request_id.clone(), accepted: true, reason: String::new() })
-        }
-        Action::Rejected { reason } => {
-            Some(RunResponseMsg { request_id: String::new(), accepted: false, reason: reason.clone() })
-        }
+        Action::Accepted { request_id } => Some(RunResponseMsg {
+            request_id: request_id.clone(),
+            accepted: true,
+            reason: String::new(),
+        }),
+        Action::Rejected { reason } => Some(RunResponseMsg {
+            request_id: String::new(),
+            accepted: false,
+            reason: reason.clone(),
+        }),
         _ => None,
     }
 }

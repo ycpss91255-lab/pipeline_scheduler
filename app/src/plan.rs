@@ -60,7 +60,11 @@ impl PipelinePlan {
                 }
             })
             .collect();
-        let outputs = config.outputs.iter().map(|o| (o.name.clone(), o.from.step.clone())).collect();
+        let outputs = config
+            .outputs
+            .iter()
+            .map(|o| (o.name.clone(), o.from.step.clone()))
+            .collect();
         Self {
             name: config.name.clone(),
             timeout_ms: u64::from(config.timeout_ms),

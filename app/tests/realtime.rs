@@ -2,7 +2,9 @@ use pipeline_scheduler_app::{
     mode_code, step_command, PipelinePlan, StepCommandMsg, MODE_CONTINUOUS, MODE_ONCE, MODE_STOP,
 };
 use pipeline_scheduler_contract::{ModuleSpec, PipelineConfig};
-use pipeline_scheduler_core::{Action, Event, Mode, Outcome, RunRequest, Scheduler, StepState, StepStatus};
+use pipeline_scheduler_core::{
+    Action, Event, Mode, Outcome, RunRequest, Scheduler, StepState, StepStatus,
+};
 
 fn modules() -> Vec<ModuleSpec> {
     [
@@ -103,11 +105,21 @@ fn commands(actions: &[Action]) -> Vec<StepCommandMsg> {
 }
 
 fn run() -> Event {
-    Event::Run(RunRequest { pipeline: "vis".into(), outputs: vec![], deadline_ms: 0, params: vec![] })
+    Event::Run(RunRequest {
+        pipeline: "vis".into(),
+        outputs: vec![],
+        deadline_ms: 0,
+        params: vec![],
+    })
 }
 
 fn status(request_id: &str, step: &str, state: StepState) -> Event {
-    Event::Status(StepStatus { request_id: request_id.into(), step: step.into(), state, detail: String::new() })
+    Event::Status(StepStatus {
+        request_id: request_id.into(),
+        step: step.into(),
+        state,
+        detail: String::new(),
+    })
 }
 
 #[test]
@@ -174,13 +186,19 @@ fn config_realtime_step_gets_stop_at_shutdown() {
     s.handle(Event::Startup, 0);
     let out = s.handle(Event::Shutdown, 10);
     assert_eq!(out, vec![lifecycle("cam", Mode::Stop)]);
-    assert_eq!(commands(&out).iter().map(|c| c.mode).collect::<Vec<_>>(), vec![3]);
+    assert_eq!(
+        commands(&out).iter().map(|c| c.mode).collect::<Vec<_>>(),
+        vec![3]
+    );
 }
 
 #[test]
 fn pipeline_mode_realtime_is_the_default_for_steps_without_mode() {
     let mut s = scheduler_from(ALL_REALTIME_BY_DEFAULT);
-    assert_eq!(s.handle(Event::Startup, 0), vec![lifecycle("cam", Mode::Continuous)]);
+    assert_eq!(
+        s.handle(Event::Startup, 0),
+        vec![lifecycle("cam", Mode::Continuous)]
+    );
 }
 
 #[test]
@@ -188,16 +206,28 @@ fn run_does_not_command_or_wait_for_the_realtime_step() {
     let mut s = scheduler();
     s.handle(Event::Startup, 0);
     let out = s.handle(run(), 1);
-    assert_eq!(out[0], Action::Accepted { request_id: "r1".into() });
+    assert_eq!(
+        out[0],
+        Action::Accepted {
+            request_id: "r1".into()
+        }
+    );
     let steps: Vec<String> = commands(&out).into_iter().map(|c| c.step).collect();
     assert_eq!(steps, vec!["seg".to_string()]);
     assert!(
-        !out.iter().any(|a| matches!(a, Action::Log(r) if r.step == "cam")),
+        !out.iter()
+            .any(|a| matches!(a, Action::Log(r) if r.step == "cam")),
         "the realtime step is not part of the request: {out:?}"
     );
     s.handle(status("r1", "seg", StepState::Started), 2);
     let out = s.handle(status("r1", "seg", StepState::Done), 3);
-    assert!(out.contains(&Action::Finished { request_id: "r1".into(), outcome: Outcome::Completed }), "{out:?}");
+    assert!(
+        out.contains(&Action::Finished {
+            request_id: "r1".into(),
+            outcome: Outcome::Completed
+        }),
+        "{out:?}"
+    );
 }
 
 #[test]
