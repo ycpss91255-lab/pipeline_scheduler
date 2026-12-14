@@ -33,7 +33,7 @@ expect() {
 
 a=$(make_repo a fix/48-image-tag-per-branch)
 b=$(make_repo b feat/other_work)
-c=$(make_repo c 'weird/Br@nch:name')
+c=$(make_repo c 'weird/Br@nch+name')
 
 expect "branch fix/48-image-tag-per-branch, devel" \
   "someone/pipeline_scheduler:devel-fix-48-image-tag-per-branch" "$(image_of "$a")"
