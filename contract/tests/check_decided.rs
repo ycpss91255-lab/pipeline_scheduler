@@ -1,6 +1,7 @@
 use pipeline_scheduler_contract::{
     check_pipeline, check_request_params, check_topics, check_wiring, wire_topics, wiring_table,
-    Endpoint, ModuleSpec, PipelineConfig, Ref, RequestParamError, WiringEntry, WiringError, WiringWarning,
+    Endpoint, ModuleSpec, PipelineConfig, Ref, RequestParamError, WiringEntry, WiringError,
+    WiringWarning,
 };
 
 const NS: &str = "vision";
@@ -143,7 +144,10 @@ fn without_input_the_port_is_unconnected() {
     let errs = errors(&text);
     assert_eq!(
         errs,
-        vec![WiringError::UnconnectedInput { step: "seg_b".into(), port: "prompt".into() }]
+        vec![WiringError::UnconnectedInput {
+            step: "seg_b".into(),
+            port: "prompt".into()
+        }]
     );
 }
 
@@ -168,7 +172,13 @@ fn input_type_mismatch_names_input_and_target() {
         "{errs:?}"
     );
     let msg = errs[0].to_string();
-    for needle in ["prompt_b", "seg_b", "prompt", "demo_msgs/msg/Frame", "demo_msgs/msg/Prompt"] {
+    for needle in [
+        "prompt_b",
+        "seg_b",
+        "prompt",
+        "demo_msgs/msg/Frame",
+        "demo_msgs/msg/Prompt",
+    ] {
         assert!(msg.contains(needle), "{msg:?} should mention {needle:?}");
     }
 }
@@ -223,14 +233,21 @@ fn port_fed_by_both_wire_and_input_is_duplicate() {
     );
     let errs = errors(&text);
     assert!(
-        errs.contains(&WiringError::DuplicateInput { step: "seg_b".into(), port: "image".into() }),
+        errs.contains(&WiringError::DuplicateInput {
+            step: "seg_b".into(),
+            port: "image".into()
+        }),
         "{errs:?}"
     );
 }
 
 #[test]
 fn display_of_input_ref_names_the_input() {
-    assert!(Ref::Input { name: "prompt_x".into() }.to_string().contains("prompt_x"));
+    assert!(Ref::Input {
+        name: "prompt_x".into()
+    }
+    .to_string()
+    .contains("prompt_x"));
 }
 
 #[test]
@@ -295,7 +312,11 @@ fn fan_out_with_one_overridden_wire_is_conflict() {
     assert_eq!(errs.len(), 1, "{errs:?}");
     assert_eq!(
         topic_conflict(&errs),
-        ("src".into(), "frame".into(), vec![None, Some("/custom/frame_b".into())])
+        (
+            "src".into(),
+            "frame".into(),
+            vec![None, Some("/custom/frame_b".into())]
+        )
     );
     let msg = errs[0].to_string();
     for needle in ["src", "frame", "/custom/frame_b"] {
@@ -323,16 +344,32 @@ fn fan_out_with_different_overrides_is_conflict() {
 
 #[test]
 fn fan_out_with_same_override_passes() {
-    let config = cfg(&fan_out_topics(Some("/custom/frame"), Some("/custom/frame")));
+    let config = cfg(&fan_out_topics(
+        Some("/custom/frame"),
+        Some("/custom/frame"),
+    ));
     assert_eq!(check_wiring(&config, &modules()), Ok(()));
     let topics = wire_topics(&config, NS);
     assert_eq!(topics[0], "/custom/frame");
     assert_eq!(topics[1], "/custom/frame");
     let table = wiring_table(&config, NS);
-    let hits: Vec<_> = table.iter().filter(|e| e.step == "src" && e.port == "frame").collect();
-    assert_eq!(hits, vec![&entry("src", "frame", "/custom/frame")], "{table:?}");
-    assert!(table.contains(&entry("seg_a", "image", "/custom/frame")), "{table:?}");
-    assert!(table.contains(&entry("seg_b", "image", "/custom/frame")), "{table:?}");
+    let hits: Vec<_> = table
+        .iter()
+        .filter(|e| e.step == "src" && e.port == "frame")
+        .collect();
+    assert_eq!(
+        hits,
+        vec![&entry("src", "frame", "/custom/frame")],
+        "{table:?}"
+    );
+    assert!(
+        table.contains(&entry("seg_a", "image", "/custom/frame")),
+        "{table:?}"
+    );
+    assert!(
+        table.contains(&entry("seg_b", "image", "/custom/frame")),
+        "{table:?}"
+    );
 }
 
 #[test]
@@ -340,8 +377,15 @@ fn fan_out_without_override_passes_with_one_table_entry() {
     let config = cfg(CONFIG);
     assert_eq!(check_wiring(&config, &modules()), Ok(()));
     let table = wiring_table(&config, NS);
-    let hits: Vec<_> = table.iter().filter(|e| e.step == "src" && e.port == "frame").collect();
-    assert_eq!(hits, vec![&entry("src", "frame", "/vision/demo/src/frame")], "{table:?}");
+    let hits: Vec<_> = table
+        .iter()
+        .filter(|e| e.step == "src" && e.port == "frame")
+        .collect();
+    assert_eq!(
+        hits,
+        vec![&entry("src", "frame", "/vision/demo/src/frame")],
+        "{table:?}"
+    );
 }
 
 #[test]
@@ -352,8 +396,14 @@ fn display_of_conflicting_topics_marks_default() {
         topics: vec![None, Some("/x".into())],
     }
     .to_string();
-    assert!(msg.contains("s") && msg.contains("p") && msg.contains("/x"), "{msg:?}");
-    assert!(msg.contains("default"), "no-override wire should show as default: {msg:?}");
+    assert!(
+        msg.contains("s") && msg.contains("p") && msg.contains("/x"),
+        "{msg:?}"
+    );
+    assert!(
+        msg.contains("default"),
+        "no-override wire should show as default: {msg:?}"
+    );
 }
 
 const W2: &str = "from = \"seg_a.mask\"\nto   = \"cmp.left\"";
@@ -365,7 +415,10 @@ fn with_topic(text: &str, wire: &str, topic: &str) -> String {
 }
 
 fn endpoint(step: &str, port: &str) -> Endpoint {
-    Endpoint { step: step.into(), port: port.into() }
+    Endpoint {
+        step: step.into(),
+        port: port.into(),
+    }
 }
 
 fn topic_errors(text: &str) -> Vec<WiringError> {
@@ -375,7 +428,11 @@ fn topic_errors(text: &str) -> Vec<WiringError> {
 fn collision(errs: &[WiringError]) -> (String, Vec<Endpoint>) {
     assert_eq!(errs.len(), 1, "{errs:?}");
     match &errs[0] {
-        WiringError::TopicCollision { topic, first, second } => {
+        WiringError::TopicCollision {
+            topic,
+            first,
+            second,
+        } => {
             let mut ports = vec![first.clone(), second.clone()];
             ports.sort_by(|a, b| (&a.step, &a.port).cmp(&(&b.step, &b.port)));
             (topic.clone(), ports)
@@ -395,7 +452,10 @@ fn two_outputs_overridden_to_same_topic_is_error() {
     let errs = topic_errors(&text);
     assert_eq!(
         collision(&errs),
-        ("/shared".into(), vec![endpoint("seg_a", "mask"), endpoint("seg_b", "mask")])
+        (
+            "/shared".into(),
+            vec![endpoint("seg_a", "mask"), endpoint("seg_b", "mask")]
+        )
     );
     let msg = errs[0].to_string();
     for needle in ["seg_a.mask", "seg_b.mask", "/shared"] {
@@ -462,7 +522,11 @@ fn same_port_on_one_override_is_not_a_collision() {
 }
 
 fn entry(step: &str, port: &str, topic: &str) -> WiringEntry {
-    WiringEntry { step: step.into(), port: port.into(), topic: topic.into() }
+    WiringEntry {
+        step: step.into(),
+        port: port.into(),
+        topic: topic.into(),
+    }
 }
 
 fn sorted(mut v: Vec<WiringEntry>) -> Vec<WiringEntry> {
@@ -495,16 +559,29 @@ fn wiring_table_uses_override_topic() {
         "from = \"seg_a.mask\"\nto   = \"cmp.left\"\ntopic = \"/custom/mask_a\"",
     );
     let table = wiring_table(&cfg(&text), NS);
-    assert!(table.contains(&entry("cmp", "left", "/custom/mask_a")), "{table:?}");
-    assert!(table.contains(&entry("seg_a", "mask", "/custom/mask_a")), "{table:?}");
+    assert!(
+        table.contains(&entry("cmp", "left", "/custom/mask_a")),
+        "{table:?}"
+    );
+    assert!(
+        table.contains(&entry("seg_a", "mask", "/custom/mask_a")),
+        "{table:?}"
+    );
 }
 
 #[test]
 fn port_used_by_wire_and_output_is_one_entry() {
     let text = format!("{CONFIG}\n[[output]]\nname = \"mask_b\"\nfrom = \"seg_b.mask\"\n");
     let table = wiring_table(&cfg(&text), NS);
-    let hits: Vec<_> = table.iter().filter(|e| e.step == "seg_b" && e.port == "mask").collect();
-    assert_eq!(hits, vec![&entry("seg_b", "mask", "/vision/demo/seg_b/mask")], "{table:?}");
+    let hits: Vec<_> = table
+        .iter()
+        .filter(|e| e.step == "seg_b" && e.port == "mask")
+        .collect();
+    assert_eq!(
+        hits,
+        vec![&entry("seg_b", "mask", "/vision/demo/seg_b/mask")],
+        "{table:?}"
+    );
 }
 
 #[test]
@@ -515,8 +592,15 @@ fn output_port_with_overridden_wire_uses_override_once() {
     );
     let text = format!("{text}\n[[output]]\nname = \"mask_a\"\nfrom = \"seg_a.mask\"\n");
     let table = wiring_table(&cfg(&text), NS);
-    let hits: Vec<_> = table.iter().filter(|e| e.step == "seg_a" && e.port == "mask").collect();
-    assert_eq!(hits, vec![&entry("seg_a", "mask", "/custom/mask_a")], "{table:?}");
+    let hits: Vec<_> = table
+        .iter()
+        .filter(|e| e.step == "seg_a" && e.port == "mask")
+        .collect();
+    assert_eq!(
+        hits,
+        vec![&entry("seg_a", "mask", "/custom/mask_a")],
+        "{table:?}"
+    );
 }
 
 #[test]
@@ -544,20 +628,37 @@ fn step_not_upstream_of_any_output_is_warning_not_error() {
          \n[[wire]]\nfrom = \"cmp.result\"\nto = \"sink.result\"\n"
     );
     let config = cfg(&text);
-    assert_eq!(check_wiring(&config, &modules()), Ok(()), "unused step is not an error");
+    assert_eq!(
+        check_wiring(&config, &modules()),
+        Ok(()),
+        "unused step is not an error"
+    );
     let report = check_pipeline(&config, &modules());
     assert!(report.errors.is_empty(), "{:?}", report.errors);
-    assert_eq!(report.warnings, vec![WiringWarning::UnusedStep { step: "sink".into() }]);
+    assert_eq!(
+        report.warnings,
+        vec![WiringWarning::UnusedStep {
+            step: "sink".into()
+        }]
+    );
     assert!(report.warnings[0].to_string().contains("sink"));
 }
 
 #[test]
 fn step_reached_only_through_after_is_used() {
-    let text = replaced("name = \"cmp\"\nmodule = \"cmp\"\n", "name = \"cmp\"\nmodule = \"cmp\"\nafter = [\"warm\"]\n");
-    let text = format!("{text}\n[[step]]\nname = \"warm\"\nmodule = \"camera\"\nmode = \"realtime\"\n");
+    let text = replaced(
+        "name = \"cmp\"\nmodule = \"cmp\"\n",
+        "name = \"cmp\"\nmodule = \"cmp\"\nafter = [\"warm\"]\n",
+    );
+    let text =
+        format!("{text}\n[[step]]\nname = \"warm\"\nmodule = \"camera\"\nmode = \"realtime\"\n");
     let report = check_pipeline(&cfg(&text), &modules());
     assert!(report.errors.is_empty(), "{:?}", report.errors);
-    assert!(report.warnings.is_empty(), "after counts as a dependency: {:?}", report.warnings);
+    assert!(
+        report.warnings.is_empty(),
+        "after counts as a dependency: {:?}",
+        report.warnings
+    );
 }
 
 #[test]
@@ -569,10 +670,16 @@ fn check_pipeline_reports_errors_too() {
 
 #[test]
 fn cycle_is_still_an_error() {
-    let text = replaced("mode = \"realtime\"\n", "mode = \"realtime\"\nafter = [\"cmp\"]\n");
+    let text = replaced(
+        "mode = \"realtime\"\n",
+        "mode = \"realtime\"\nafter = [\"cmp\"]\n",
+    );
     let report = check_pipeline(&cfg(&text), &modules());
     assert!(
-        report.errors.iter().any(|e| matches!(e, WiringError::Cycle { .. })),
+        report
+            .errors
+            .iter()
+            .any(|e| matches!(e, WiringError::Cycle { .. })),
         "{:?}",
         report.errors
     );
@@ -585,19 +692,27 @@ fn realtime_feeding_on_request_is_allowed() {
 
 #[test]
 fn on_request_feeding_realtime_is_error() {
-    let text = replaced("name = \"cmp\"\nmodule = \"cmp\"\n", "name = \"cmp\"\nmodule = \"cmp\"\nmode = \"realtime\"\n");
+    let text = replaced(
+        "name = \"cmp\"\nmodule = \"cmp\"\n",
+        "name = \"cmp\"\nmodule = \"cmp\"\nmode = \"realtime\"\n",
+    );
     let errs = errors(&text);
     let mut pairs: Vec<(String, String)> = errs
         .iter()
         .map(|e| match e {
-            WiringError::OnRequestFeedsRealtime { from_step, to_step } => (from_step.clone(), to_step.clone()),
+            WiringError::OnRequestFeedsRealtime { from_step, to_step } => {
+                (from_step.clone(), to_step.clone())
+            }
             other => panic!("expected only OnRequestFeedsRealtime, got {other:?}"),
         })
         .collect();
     pairs.sort();
     assert_eq!(
         pairs,
-        vec![("seg_a".into(), "cmp".into()), ("seg_b".into(), "cmp".into())]
+        vec![
+            ("seg_a".into(), "cmp".into()),
+            ("seg_b".into(), "cmp".into())
+        ]
     );
     let msg = errs[0].to_string();
     assert!(msg.contains("cmp"), "{msg:?}");
@@ -609,16 +724,29 @@ fn keys(k: &[&str]) -> Vec<String> {
 
 #[test]
 fn declared_request_params_are_accepted() {
-    let res = check_request_params(&cfg(CONFIG), &modules(), &keys(&["storage_level", "seg_threshold"]));
+    let res = check_request_params(
+        &cfg(CONFIG),
+        &modules(),
+        &keys(&["storage_level", "seg_threshold"]),
+    );
     assert_eq!(res, Ok(()));
     assert_eq!(check_request_params(&cfg(CONFIG), &modules(), &[]), Ok(()));
 }
 
 #[test]
 fn undeclared_request_param_is_rejected_by_key() {
-    let errs = check_request_params(&cfg(CONFIG), &modules(), &keys(&["storage_level", "bogus_key"]))
-        .expect_err("undeclared key must be rejected");
-    assert_eq!(errs, vec![RequestParamError::Undeclared { key: "bogus_key".into() }]);
+    let errs = check_request_params(
+        &cfg(CONFIG),
+        &modules(),
+        &keys(&["storage_level", "bogus_key"]),
+    )
+    .expect_err("undeclared key must be rejected");
+    assert_eq!(
+        errs,
+        vec![RequestParamError::Undeclared {
+            key: "bogus_key".into()
+        }]
+    );
     assert!(errs[0].to_string().contains("bogus_key"));
 }
 
@@ -626,13 +754,22 @@ fn undeclared_request_param_is_rejected_by_key() {
 fn key_declared_only_by_module_not_in_pipeline_is_rejected() {
     let errs = check_request_params(&cfg(CONFIG), &modules(), &keys(&["only_unused"]))
         .expect_err("key of a module outside the pipeline must be rejected");
-    assert_eq!(errs, vec![RequestParamError::Undeclared { key: "only_unused".into() }]);
+    assert_eq!(
+        errs,
+        vec![RequestParamError::Undeclared {
+            key: "only_unused".into()
+        }]
+    );
 }
 
 #[test]
 fn every_undeclared_key_is_reported() {
-    let errs = check_request_params(&cfg(CONFIG), &modules(), &keys(&["a", "seg_threshold", "b"]))
-        .expect_err("undeclared keys must be rejected");
+    let errs = check_request_params(
+        &cfg(CONFIG),
+        &modules(),
+        &keys(&["a", "seg_threshold", "b"]),
+    )
+    .expect_err("undeclared keys must be rejected");
     assert_eq!(
         errs,
         vec![

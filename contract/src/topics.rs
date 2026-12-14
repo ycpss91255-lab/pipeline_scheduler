@@ -11,7 +11,11 @@ pub struct WiringEntry {
 
 fn default_topic(config: &PipelineConfig, ns: &str, from: &Endpoint) -> String {
     let ns = ns.trim_matches('/');
-    let prefix = if ns.is_empty() { String::new() } else { format!("/{ns}") };
+    let prefix = if ns.is_empty() {
+        String::new()
+    } else {
+        format!("/{ns}")
+    };
     format!("{prefix}/{}/{}/{}", config.name, from.step, from.port)
 }
 
@@ -19,7 +23,11 @@ pub fn wire_topics(config: &PipelineConfig, ns: &str) -> Vec<String> {
     config
         .wires
         .iter()
-        .map(|w| w.topic.clone().unwrap_or_else(|| default_topic(config, ns, &w.from)))
+        .map(|w| {
+            w.topic
+                .clone()
+                .unwrap_or_else(|| default_topic(config, ns, &w.from))
+        })
         .collect()
 }
 
@@ -55,7 +63,11 @@ pub fn check_topics(config: &PipelineConfig, ns: &str) -> Result<(), Vec<WiringE
 
 fn output_topics(config: &PipelineConfig, ns: &str) -> Vec<(Endpoint, String)> {
     let mut ports: Vec<(Endpoint, String)> = Vec::new();
-    let wired = config.wires.iter().map(|w| &w.from).zip(wire_topics(config, ns));
+    let wired = config
+        .wires
+        .iter()
+        .map(|w| &w.from)
+        .zip(wire_topics(config, ns));
     let only_output = config
         .outputs
         .iter()
@@ -71,7 +83,11 @@ fn output_topics(config: &PipelineConfig, ns: &str) -> Vec<(Endpoint, String)> {
 pub fn wiring_table(config: &PipelineConfig, ns: &str) -> Vec<WiringEntry> {
     let mut table: Vec<WiringEntry> = Vec::new();
     let mut push = |ep: &Endpoint, topic: String| {
-        let e = WiringEntry { step: ep.step.clone(), port: ep.port.clone(), topic };
+        let e = WiringEntry {
+            step: ep.step.clone(),
+            port: ep.port.clone(),
+            topic,
+        };
         if !table.contains(&e) {
             table.push(e);
         }
@@ -84,7 +100,11 @@ pub fn wiring_table(config: &PipelineConfig, ns: &str) -> Vec<WiringEntry> {
         push(&input.to, input.topic.clone());
     }
     let wired_from: Vec<&Endpoint> = config.wires.iter().map(|w| &w.from).collect();
-    for out in config.outputs.iter().filter(|o| !wired_from.contains(&&o.from)) {
+    for out in config
+        .outputs
+        .iter()
+        .filter(|o| !wired_from.contains(&&o.from))
+    {
         push(&out.from, default_topic(config, ns, &out.from));
     }
     table

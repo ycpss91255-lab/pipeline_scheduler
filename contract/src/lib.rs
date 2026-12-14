@@ -33,7 +33,12 @@ pub enum ParseError {
     #[error("realtime step {0:?} must not have a branch")]
     RealtimeBranch(String),
     #[error("step {step:?} of branch {branch:?} depends on step {dependency:?} of another branch {dependency_branch:?}")]
-    CrossBranch { step: String, branch: String, dependency: String, dependency_branch: String },
+    CrossBranch {
+        step: String,
+        branch: String,
+        dependency: String,
+        dependency_branch: String,
+    },
 }
 
 pub(crate) fn non_empty(value: &str, what: &'static str) -> Result<(), ParseError> {

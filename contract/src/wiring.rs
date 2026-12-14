@@ -24,7 +24,9 @@ impl fmt::Display for Ref {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum WiringError {
-    #[error("type mismatch: {from_step}.{from_port} ({from_type}) -> {to_step}.{to_port} ({to_type})")]
+    #[error(
+        "type mismatch: {from_step}.{from_port} ({from_type}) -> {to_step}.{to_port} ({to_type})"
+    )]
     TypeMismatch {
         from_step: String,
         from_port: String,
@@ -41,16 +43,30 @@ pub enum WiringError {
         to_port: String,
         to_type: String,
     },
-    #[error("output {step}.{port} is wired with different topics: {}", fmt_topics(topics))]
+    #[error(
+        "output {step}.{port} is wired with different topics: {}",
+        fmt_topics(topics)
+    )]
     ConflictingTopics {
         step: String,
         port: String,
         topics: Vec<Option<String>>,
     },
     #[error("outputs {}.{} and {}.{} both publish on topic {topic:?}", first.step, first.port, second.step, second.port)]
-    TopicCollision { topic: String, first: Endpoint, second: Endpoint },
-    #[error("output {step}.{port} publishes on topic {topic:?}, which is the topic of input {input:?}")]
-    OutputTopicIsInput { step: String, port: String, topic: String, input: String },
+    TopicCollision {
+        topic: String,
+        first: Endpoint,
+        second: Endpoint,
+    },
+    #[error(
+        "output {step}.{port} publishes on topic {topic:?}, which is the topic of input {input:?}"
+    )]
+    OutputTopicIsInput {
+        step: String,
+        port: String,
+        topic: String,
+        input: String,
+    },
     #[error("on_request step {from_step:?} feeds realtime step {to_step:?}")]
     OnRequestFeedsRealtime { from_step: String, to_step: String },
     #[error("{at}: step {step:?} has no output port {port:?}")]
@@ -78,7 +94,10 @@ pub enum WiringError {
 fn fmt_topics(topics: &[Option<String>]) -> String {
     topics
         .iter()
-        .map(|t| t.as_ref().map_or_else(|| "default".to_string(), |t| format!("{t:?}")))
+        .map(|t| {
+            t.as_ref()
+                .map_or_else(|| "default".to_string(), |t| format!("{t:?}"))
+        })
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -102,7 +121,10 @@ pub fn check_pipeline(config: &PipelineConfig, modules: &[ModuleSpec]) -> Pipeli
     }
 }
 
-pub fn check_wiring(config: &PipelineConfig, modules: &[ModuleSpec]) -> Result<(), Vec<WiringError>> {
+pub fn check_wiring(
+    config: &PipelineConfig,
+    modules: &[ModuleSpec],
+) -> Result<(), Vec<WiringError>> {
     let mut errs = Vec::new();
     check_module_ports(modules, &mut errs);
     let steps = StepTable::build(config, modules, &mut errs);
@@ -151,13 +173,22 @@ struct StepTable<'a> {
 }
 
 impl<'a> StepTable<'a> {
-    fn build(config: &'a PipelineConfig, modules: &'a [ModuleSpec], errs: &mut Vec<WiringError>) -> Self {
+    fn build(
+        config: &'a PipelineConfig,
+        modules: &'a [ModuleSpec],
+        errs: &mut Vec<WiringError>,
+    ) -> Self {
         let module_by_name: HashMap<&str, &ModuleSpec> =
             modules.iter().map(|m| (m.name.as_str(), m)).collect();
-        let mut table = Self { order: Vec::new(), spec: HashMap::new() };
+        let mut table = Self {
+            order: Vec::new(),
+            spec: HashMap::new(),
+        };
         for step in &config.steps {
             if table.contains(&step.name) {
-                errs.push(WiringError::DuplicateStep { step: step.name.clone() });
+                errs.push(WiringError::DuplicateStep {
+                    step: step.name.clone(),
+                });
                 continue;
             }
             let spec = module_by_name.get(step.module.as_str()).copied();
@@ -183,9 +214,18 @@ impl<'a> StepTable<'a> {
             .filter_map(|name| self.spec[name].map(|spec| (*name, spec)))
     }
 
-    fn resolve(&self, ep: &Endpoint, dir: Direction, at: Ref, errs: &mut Vec<WiringError>) -> Option<&'a Port> {
+    fn resolve(
+        &self,
+        ep: &Endpoint,
+        dir: Direction,
+        at: Ref,
+        errs: &mut Vec<WiringError>,
+    ) -> Option<&'a Port> {
         let Some(spec) = self.spec.get(ep.step.as_str()) else {
-            errs.push(WiringError::UnknownStep { step: ep.step.clone(), at });
+            errs.push(WiringError::UnknownStep {
+                step: ep.step.clone(),
+                at,
+            });
             return None;
         };
         let found = dir.ports((*spec)?).iter().find(|p| p.port == ep.port);
@@ -235,7 +275,9 @@ fn check_inputs<'c>(
     errs: &mut Vec<WiringError>,
 ) {
     for input in &config.inputs {
-        let at = Ref::Input { name: input.name.clone() };
+        let at = Ref::Input {
+            name: input.name.clone(),
+        };
         let Some(to) = steps.resolve(&input.to, Direction::Input, at, errs) else {
             continue;
         };
@@ -311,7 +353,11 @@ fn unused_steps(config: &PipelineConfig) -> Vec<WiringWarning> {
         }
     }
     let mut used = HashSet::new();
-    let mut stack: Vec<&str> = config.outputs.iter().map(|o| o.from.step.as_str()).collect();
+    let mut stack: Vec<&str> = config
+        .outputs
+        .iter()
+        .map(|o| o.from.step.as_str())
+        .collect();
     while let Some(n) = stack.pop() {
         if used.insert(n) {
             stack.extend(pred.get(n).into_iter().flatten().copied());
@@ -322,7 +368,9 @@ fn unused_steps(config: &PipelineConfig) -> Vec<WiringWarning> {
         .steps
         .iter()
         .filter(|s| seen.insert(s.name.as_str()) && !used.contains(s.name.as_str()))
-        .map(|s| WiringWarning::UnusedStep { step: s.name.clone() })
+        .map(|s| WiringWarning::UnusedStep {
+            step: s.name.clone(),
+        })
         .collect()
 }
 
@@ -330,9 +378,18 @@ fn check_outputs(config: &PipelineConfig, steps: &StepTable, errs: &mut Vec<Wiri
     let mut names = HashSet::new();
     for out in &config.outputs {
         if !names.insert(out.name.as_str()) {
-            errs.push(WiringError::DuplicateOutput { name: out.name.clone() });
+            errs.push(WiringError::DuplicateOutput {
+                name: out.name.clone(),
+            });
         }
-        steps.resolve(&out.from, Direction::Output, Ref::Output { name: out.name.clone() }, errs);
+        steps.resolve(
+            &out.from,
+            Direction::Output,
+            Ref::Output {
+                name: out.name.clone(),
+            },
+            errs,
+        );
     }
 }
 
@@ -341,7 +398,9 @@ fn check_after(config: &PipelineConfig, steps: &StepTable, errs: &mut Vec<Wiring
         for dep in step.after.iter().filter(|dep| !steps.contains(dep)) {
             errs.push(WiringError::UnknownStep {
                 step: dep.clone(),
-                at: Ref::After { step: step.name.clone() },
+                at: Ref::After {
+                    step: step.name.clone(),
+                },
             });
         }
     }
@@ -364,7 +423,11 @@ fn check_module_ports(modules: &[ModuleSpec], errs: &mut Vec<WiringError>) {
     }
 }
 
-fn check_unconnected_inputs(steps: &StepTable, wired: &HashSet<(&str, &str)>, errs: &mut Vec<WiringError>) {
+fn check_unconnected_inputs(
+    steps: &StepTable,
+    wired: &HashSet<(&str, &str)>,
+    errs: &mut Vec<WiringError>,
+) {
     for (name, spec) in steps.with_spec() {
         for input in &spec.inputs {
             if !wired.contains(&(name, input.port.as_str())) {
@@ -383,7 +446,12 @@ fn find_cycles(config: &PipelineConfig, steps: &StepTable) -> Vec<WiringError> {
         .wires
         .iter()
         .map(|w| (w.from.step.as_str(), w.to.step.as_str()))
-        .chain(config.steps.iter().flat_map(|s| s.after.iter().map(|dep| (dep.as_str(), s.name.as_str()))));
+        .chain(
+            config
+                .steps
+                .iter()
+                .flat_map(|s| s.after.iter().map(|dep| (dep.as_str(), s.name.as_str()))),
+        );
     for (a, b) in edges {
         if steps.contains(a) && steps.contains(b) {
             succ.entry(a).or_default().insert(b);
@@ -400,7 +468,8 @@ fn find_cycles(config: &PipelineConfig, steps: &StepTable) -> Vec<WiringError> {
         }
         seen
     };
-    let reachable: HashMap<&str, HashSet<&str>> = steps.order.iter().map(|n| (*n, reach(n))).collect();
+    let reachable: HashMap<&str, HashSet<&str>> =
+        steps.order.iter().map(|n| (*n, reach(n))).collect();
 
     let mut assigned = HashSet::new();
     let mut errs = Vec::new();

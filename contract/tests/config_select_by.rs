@@ -49,7 +49,10 @@ fn assert_parse_error_mentions(text: &str, needles: &[&str]) {
         Err(e) => {
             let msg = e.to_string();
             for needle in needles {
-                assert!(msg.contains(needle), "error {msg} should mention {needle:?}");
+                assert!(
+                    msg.contains(needle),
+                    "error {msg} should mention {needle:?}"
+                );
             }
         }
     }
@@ -114,7 +117,10 @@ fn default_branch_without_matching_step_is_rejected() {
 
 #[test]
 fn default_branch_must_match_a_step_branch_not_a_step_name() {
-    let text = replaced("default_branch = \"box\"\n", "default_branch = \"seg_box\"\n");
+    let text = replaced(
+        "default_branch = \"box\"\n",
+        "default_branch = \"seg_box\"\n",
+    );
     assert_parse_error_mentions(&text, &["default_branch", "seg_box"]);
 }
 
@@ -132,7 +138,10 @@ fn default_branch_without_select_by_is_rejected() {
 
 #[test]
 fn step_branch_without_select_by_is_rejected() {
-    let text = PLAIN.replace("module = \"camera\"\n", "module = \"camera\"\nbranch = \"box\"\n");
+    let text = PLAIN.replace(
+        "module = \"camera\"\n",
+        "module = \"camera\"\nbranch = \"box\"\n",
+    );
     assert_ne!(text, PLAIN, "fixture replace must hit");
     assert_parse_error_mentions(&text, &["branch", "select_by", "src"]);
 }
@@ -166,7 +175,8 @@ fn branch_step_after_step_of_another_branch_is_rejected() {
 
 #[test]
 fn branch_step_wired_from_step_of_another_branch_is_rejected() {
-    let text = format!("{BRANCHED}\n[[wire]]\nfrom = \"seg_box.mask\"\nto = \"seg_point.prompt\"\n");
+    let text =
+        format!("{BRANCHED}\n[[wire]]\nfrom = \"seg_box.mask\"\nto = \"seg_point.prompt\"\n");
     assert_parse_error_mentions(&text, &["seg_point", "seg_box"]);
 }
 
@@ -199,11 +209,20 @@ fn select_by_key_counts_as_declared_request_param() {
     let cfg = parse(BRANCHED);
     let modules: Vec<ModuleSpec> = ["camera", "seg", "post"]
         .iter()
-        .map(|m| ModuleSpec::from_toml_str(&format!("[module]\nname = \"{m}\"\n")).expect("module.toml"))
+        .map(|m| {
+            ModuleSpec::from_toml_str(&format!("[module]\nname = \"{m}\"\n")).expect("module.toml")
+        })
         .collect();
-    assert_eq!(check_request_params(&cfg, &modules, &["target".to_string()]), Ok(()));
-    let errs = check_request_params(&cfg, &modules, &["target".to_string(), "colour".to_string()])
-        .expect_err("colour is still undeclared");
+    assert_eq!(
+        check_request_params(&cfg, &modules, &["target".to_string()]),
+        Ok(())
+    );
+    let errs = check_request_params(
+        &cfg,
+        &modules,
+        &["target".to_string(), "colour".to_string()],
+    )
+    .expect_err("colour is still undeclared");
     assert_eq!(errs.len(), 1, "{errs:?}");
     assert!(errs[0].to_string().contains("colour"), "{}", errs[0]);
 }

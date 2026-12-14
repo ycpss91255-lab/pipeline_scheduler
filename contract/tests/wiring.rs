@@ -96,8 +96,7 @@ fn config(steps: &str, wires: &str, outputs: &str) -> PipelineConfig {
 }
 
 fn errors(steps: &str, wires: &str, outputs: &str) -> Vec<WiringError> {
-    check_wiring(&config(steps, wires, outputs), &modules())
-        .expect_err("wiring check should fail")
+    check_wiring(&config(steps, wires, outputs), &modules()).expect_err("wiring check should fail")
 }
 
 #[test]
@@ -376,8 +375,14 @@ fn display_of_port_errors_mentions_step_and_port() {
             port: "p_in".into(),
             at: Ref::Wire { index: 0 },
         },
-        WiringError::UnconnectedInput { step: "s_unc".into(), port: "p_unc".into() },
-        WiringError::DuplicateInput { step: "s_dup".into(), port: "p_dup".into() },
+        WiringError::UnconnectedInput {
+            step: "s_unc".into(),
+            port: "p_unc".into(),
+        },
+        WiringError::DuplicateInput {
+            step: "s_dup".into(),
+            port: "p_dup".into(),
+        },
     ];
     for err in &cases {
         let (step, port) = match err {
@@ -394,11 +399,17 @@ fn display_of_port_errors_mentions_step_and_port() {
 #[test]
 fn display_of_step_and_module_errors_mentions_names() {
     assert_mentions(
-        &WiringError::UnknownStep { step: "ghost".into(), at: Ref::After { step: "cmp".into() } },
+        &WiringError::UnknownStep {
+            step: "ghost".into(),
+            at: Ref::After { step: "cmp".into() },
+        },
         &["ghost"],
     );
     assert_mentions(
-        &WiringError::UnknownModule { step: "extra".into(), module: "missing_mod".into() },
+        &WiringError::UnknownModule {
+            step: "extra".into(),
+            module: "missing_mod".into(),
+        },
         &["extra", "missing_mod"],
     );
 }
@@ -455,7 +466,10 @@ fn duplicate_output_name_is_error() {
 
 #[test]
 fn cycle_through_wires_and_after_is_error() {
-    let steps = STEPS.replace("mode = \"realtime\"\n", "mode = \"realtime\"\nafter = [\"cmp\"]\n");
+    let steps = STEPS.replace(
+        "mode = \"realtime\"\n",
+        "mode = \"realtime\"\nafter = [\"cmp\"]\n",
+    );
     assert_ne!(steps, STEPS, "fixture replace must hit");
     let errs = errors(&steps, WIRES_OK, OUTPUTS_OK);
     assert_eq!(errs.len(), 1, "{errs:?}");
@@ -485,10 +499,22 @@ fn cycle_through_after_only_is_error() {
 
 #[test]
 fn display_of_duplicate_and_cycle_errors_mentions_names() {
-    assert_mentions(&WiringError::DuplicateStep { step: "dup_step".into() }, &["dup_step"]);
-    assert_mentions(&WiringError::DuplicateOutput { name: "dup_out".into() }, &["dup_out"]);
     assert_mentions(
-        &WiringError::Cycle { steps: vec!["cyc_a".into(), "cyc_b".into()] },
+        &WiringError::DuplicateStep {
+            step: "dup_step".into(),
+        },
+        &["dup_step"],
+    );
+    assert_mentions(
+        &WiringError::DuplicateOutput {
+            name: "dup_out".into(),
+        },
+        &["dup_out"],
+    );
+    assert_mentions(
+        &WiringError::Cycle {
+            steps: vec!["cyc_a".into(), "cyc_b".into()],
+        },
         &["cyc_a", "cyc_b"],
     );
 }
@@ -497,30 +523,47 @@ fn display_of_duplicate_and_cycle_errors_mentions_names() {
 fn display_of_unknown_reference_mentions_where_it_was_referenced() {
     let cases: [(WiringError, &[&str]); 4] = [
         (
-            WiringError::UnknownStep { step: "ghost".into(), at: Ref::Wire { index: 7 } },
+            WiringError::UnknownStep {
+                step: "ghost".into(),
+                at: Ref::Wire { index: 7 },
+            },
             &["ghost", "wire", "7"],
         ),
         (
-            WiringError::UnknownStep { step: "ghost".into(), at: Ref::After { step: "by_step".into() } },
+            WiringError::UnknownStep {
+                step: "ghost".into(),
+                at: Ref::After {
+                    step: "by_step".into(),
+                },
+            },
             &["ghost", "after", "by_step"],
         ),
         (
             WiringError::UnknownOutputPort {
                 step: "s".into(),
                 port: "p".into(),
-                at: Ref::Output { name: "out_name".into() },
+                at: Ref::Output {
+                    name: "out_name".into(),
+                },
             },
             &["s", "p", "output", "out_name"],
         ),
         (
-            WiringError::UnknownInputPort { step: "s".into(), port: "p".into(), at: Ref::Wire { index: 5 } },
+            WiringError::UnknownInputPort {
+                step: "s".into(),
+                port: "p".into(),
+                at: Ref::Wire { index: 5 },
+            },
             &["s", "p", "wire", "5"],
         ),
     ];
     for (err, needles) in &cases {
         let text = err.to_string().to_lowercase();
         for n in *needles {
-            assert!(text.contains(&n.to_lowercase()), "{text:?} should mention {n:?}");
+            assert!(
+                text.contains(&n.to_lowercase()),
+                "{text:?} should mention {n:?}"
+            );
         }
     }
 }
@@ -558,7 +601,10 @@ fn duplicate_output_port_in_module_is_error() {
 #[test]
 fn display_of_duplicate_port_mentions_module_and_port() {
     assert_mentions(
-        &WiringError::DuplicatePort { module: "dup_mod".into(), port: "dup_port".into() },
+        &WiringError::DuplicatePort {
+            module: "dup_mod".into(),
+            port: "dup_port".into(),
+        },
         &["dup_mod", "dup_port"],
     );
 }

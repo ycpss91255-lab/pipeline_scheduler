@@ -1,7 +1,10 @@
 use pipeline_scheduler_contract::{Endpoint, ParseError, PipelineConfig};
 
 fn ep(step: &str, port: &str) -> Endpoint {
-    Endpoint { step: step.into(), port: port.into() }
+    Endpoint {
+        step: step.into(),
+        port: port.into(),
+    }
 }
 
 const BASE: &str = r#"
@@ -50,7 +53,10 @@ fn parse(text: &str) -> PipelineConfig {
 fn assert_parse_error_mentions(text: &str, needle: &str) {
     match PipelineConfig::from_toml_str(text) {
         Ok(cfg) => panic!("must be rejected ({needle:?}), got {cfg:?}"),
-        Err(e) => assert!(e.to_string().contains(needle), "error {e} should mention {needle:?}"),
+        Err(e) => assert!(
+            e.to_string().contains(needle),
+            "error {e} should mention {needle:?}"
+        ),
     }
 }
 
@@ -97,7 +103,10 @@ fn modules_paths_are_parsed() {
 
 #[test]
 fn modules_table_is_optional() {
-    let text = BASE.replace("[modules]\npaths = [\"modules/camera\", \"modules/seg\"]\n", "");
+    let text = BASE.replace(
+        "[modules]\npaths = [\"modules/camera\", \"modules/seg\"]\n",
+        "",
+    );
     assert_ne!(text, BASE, "fixture replace must hit");
     assert!(parse(&text).module_paths.is_empty());
 }
@@ -128,37 +137,62 @@ fn input_with_bad_endpoint_is_rejected() {
 
 #[test]
 fn input_missing_field_is_rejected() {
-    for field in ["name = \"prompt_a\"\n", "topic = \"/prompts/a\"\n", "type = \"demo_msgs/msg/Prompt\"\n"] {
+    for field in [
+        "name = \"prompt_a\"\n",
+        "topic = \"/prompts/a\"\n",
+        "type = \"demo_msgs/msg/Prompt\"\n",
+    ] {
         let text = BASE.replace(field, "");
         assert_ne!(text, BASE, "fixture replace must hit: {field}");
-        assert!(PipelineConfig::from_toml_str(&text).is_err(), "[[input]] without {field:?} must fail");
+        assert!(
+            PipelineConfig::from_toml_str(&text).is_err(),
+            "[[input]] without {field:?} must fail"
+        );
     }
 }
 
 #[test]
 fn input_empty_name_or_topic_is_rejected() {
-    for (from, to) in [("name = \"prompt_a\"", "name = \"\""), ("topic = \"/prompts/a\"", "topic = \"\"")] {
+    for (from, to) in [
+        ("name = \"prompt_a\"", "name = \"\""),
+        ("topic = \"/prompts/a\"", "topic = \"\""),
+    ] {
         let text = BASE.replace(from, to);
         assert_ne!(text, BASE, "fixture replace must hit");
-        assert!(PipelineConfig::from_toml_str(&text).is_err(), "{to} must fail");
+        assert!(
+            PipelineConfig::from_toml_str(&text).is_err(),
+            "{to} must fail"
+        );
     }
 }
 
 #[test]
 fn unknown_key_in_input_is_rejected() {
-    let text = BASE.replace("to = \"seg_a.prompt\"", "to = \"seg_a.prompt\"\nqos = \"reliable\"");
+    let text = BASE.replace(
+        "to = \"seg_a.prompt\"",
+        "to = \"seg_a.prompt\"\nqos = \"reliable\"",
+    );
     assert_parse_error_mentions(&text, "qos");
 }
 
 #[test]
 fn input_type_must_be_pkg_msg_type() {
     for ty in ["demo_msgs/Prompt", "demo_msgs/srv/Prompt", "demo_msgs/msg/"] {
-        let text = BASE.replace("type = \"demo_msgs/msg/Prompt\"", &format!("type = \"{ty}\""));
+        let text = BASE.replace(
+            "type = \"demo_msgs/msg/Prompt\"",
+            &format!("type = \"{ty}\""),
+        );
         match PipelineConfig::from_toml_str(&text) {
             Ok(cfg) => panic!("[[input]] type {ty:?} must fail, got {cfg:?}"),
             Err(e) => {
-                assert!(matches!(&e, ParseError::MsgType(t) if t == ty), "{ty:?}: got {e:?}");
-                assert!(e.to_string().contains(ty), "error {e} should contain {ty:?}");
+                assert!(
+                    matches!(&e, ParseError::MsgType(t) if t == ty),
+                    "{ty:?}: got {e:?}"
+                );
+                assert!(
+                    e.to_string().contains(ty),
+                    "error {e} should contain {ty:?}"
+                );
             }
         }
     }
@@ -174,5 +208,8 @@ fn wire_topic_is_optional() {
 #[test]
 fn empty_wire_topic_is_rejected() {
     let text = BASE.replace("topic = \"/custom/frame\"", "topic = \"\"");
-    assert!(PipelineConfig::from_toml_str(&text).is_err(), "empty wire topic must fail");
+    assert!(
+        PipelineConfig::from_toml_str(&text).is_err(),
+        "empty wire topic must fail"
+    );
 }

@@ -233,16 +233,28 @@ impl PipelineConfig {
     }
 }
 
-fn check_branches(pipeline: &RawPipeline, steps: &[Step], wires: &[Wire]) -> Result<(), ParseError> {
-    if let Some(s) = steps.iter().find(|s| s.branch.is_some() && s.mode == Mode::Realtime) {
+fn check_branches(
+    pipeline: &RawPipeline,
+    steps: &[Step],
+    wires: &[Wire],
+) -> Result<(), ParseError> {
+    if let Some(s) = steps
+        .iter()
+        .find(|s| s.branch.is_some() && s.mode == Mode::Realtime)
+    {
         return Err(ParseError::RealtimeBranch(s.name.clone()));
     }
     if pipeline.select_by.is_none() {
         if pipeline.default_branch.is_some() {
-            return Err(ParseError::WithoutSelectBy("[pipeline].default_branch".into()));
+            return Err(ParseError::WithoutSelectBy(
+                "[pipeline].default_branch".into(),
+            ));
         }
         if let Some(s) = steps.iter().find(|s| s.branch.is_some()) {
-            return Err(ParseError::WithoutSelectBy(format!("branch of step {:?}", s.name)));
+            return Err(ParseError::WithoutSelectBy(format!(
+                "branch of step {:?}",
+                s.name
+            )));
         }
         return Ok(());
     }
@@ -252,11 +264,20 @@ fn check_branches(pipeline: &RawPipeline, steps: &[Step], wires: &[Wire]) -> Res
     if !steps.iter().any(|s| s.branch.as_ref() == Some(default)) {
         return Err(ParseError::UnknownDefaultBranch(default.clone()));
     }
-    let branch_of = |name: &str| steps.iter().find(|s| s.name == name).and_then(|s| s.branch.as_deref());
+    let branch_of = |name: &str| {
+        steps
+            .iter()
+            .find(|s| s.name == name)
+            .and_then(|s| s.branch.as_deref())
+    };
     let deps = wires
         .iter()
         .map(|w| (w.to.step.as_str(), w.from.step.as_str()))
-        .chain(steps.iter().flat_map(|s| s.after.iter().map(|a| (s.name.as_str(), a.as_str()))));
+        .chain(
+            steps
+                .iter()
+                .flat_map(|s| s.after.iter().map(|a| (s.name.as_str(), a.as_str()))),
+        );
     for (step, dependency) in deps {
         if let (Some(a), Some(b)) = (branch_of(step), branch_of(dependency)) {
             if a != b {

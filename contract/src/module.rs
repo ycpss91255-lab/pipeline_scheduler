@@ -57,7 +57,11 @@ impl ModuleSpec {
                 msg_type(&p.ty)?;
             }
         }
-        if let Some(p) = raw.inputs.iter().find(|i| raw.outputs.iter().any(|o| o.port == i.port)) {
+        if let Some(p) = raw
+            .inputs
+            .iter()
+            .find(|i| raw.outputs.iter().any(|o| o.port == i.port))
+        {
             return Err(ParseError::SharedPortName(p.port.clone()));
         }
         let request_params = raw.request_params.map(|r| r.keys).unwrap_or_default();
