@@ -79,6 +79,7 @@ def main(out_dir):
         ok(f"realtime step publishes on its announced topic {RT_OUT} without any Run ({rt_seen[:3]} ...)")
     else:
         fail(f"no realtime data on {RT_OUT} within 15 s (got {rt_seen})")
+        print(f"driver: StepCommand seen on {SCHED}/step_command: {[(c.request_id, c.step, c.mode) for c in commands]}", flush=True)
         return 1
 
     client = node.create_client(Run, f"{SCHED}/run")
