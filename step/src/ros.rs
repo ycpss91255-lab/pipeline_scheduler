@@ -9,6 +9,7 @@ use rclrs::{
     log_error, IntoPrimitiveOptions, MandatoryParameter, Node, Publisher, QoSProfile, RclrsError,
     Subscription, Timer, QOS_PROFILE_DEFAULT,
 };
+use ros_env::builtin_interfaces::msg::Time;
 use ros_env::diagnostic_msgs::msg::KeyValue;
 use ros_env::pipeline_scheduler_msgs::msg::{StepCommand, StepStatus, Wiring, WiringEntry};
 
@@ -90,13 +91,15 @@ struct Shared {
     continuous: Mutex<Option<(StartHook, StopHook)>>,
     ports: Mutex<Ports>,
     kept: Mutex<Kept>,
-    _params: (
-        MandatoryParameter<Arc<str>>,
-        MandatoryParameter<Arc<str>>,
-        MandatoryParameter<bool>,
-        MandatoryParameter<i64>,
-    ),
+    _params: NodeParams,
 }
+
+type NodeParams = (
+    MandatoryParameter<Arc<str>>,
+    MandatoryParameter<Arc<str>>,
+    MandatoryParameter<bool>,
+    MandatoryParameter<i64>,
+);
 
 struct Ports {
     step: String,
@@ -700,15 +703,14 @@ impl From<StepCommand> for Command {
 impl From<Status> for StepStatus {
     fn from(status: Status) -> Self {
         let (sec, nanosec) = status.stamp_parts();
-        let mut msg = StepStatus::default();
-        msg.request_id = status.request_id;
-        msg.step = status.step;
-        msg.state = status.state.code();
-        msg.detail = status.detail;
-        msg.duration_ms = status.duration_ms;
-        msg.stamp.sec = sec;
-        msg.stamp.nanosec = nanosec;
-        msg
+        StepStatus {
+            request_id: status.request_id,
+            step: status.step,
+            state: status.state.code(),
+            detail: status.detail,
+            duration_ms: status.duration_ms,
+            stamp: Time { sec, nanosec },
+        }
     }
 }
 
