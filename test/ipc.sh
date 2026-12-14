@@ -4,6 +4,7 @@ set -euo pipefail
 name="ps-test-ipc-$$"
 if ! trace=$(bash -x script/local/run.sh test --detach --name "$name" -- sleep 60 2>&1); then
   echo "FAIL: run.sh could not start the IPC test container"
+  echo "$trace"
   exit 1
 fi
 trap 'docker rm -f "$name" >/dev/null' EXIT
