@@ -1,6 +1,6 @@
 set positional-arguments := true
 
-test: test-comments test-rust test-msgs test-doc test-ci test-base test-ros test-image-tag test-image-isolation
+test: test-comments test-rust test-msgs test-doc test-ci test-base test-ros test-image-tag test-image-isolation test-runtime
 
 lint: _image-devel
     net="ps-lint-$$" && docker network create "$net" >/dev/null && \
@@ -34,6 +34,9 @@ test-image-tag: _image-test
 
 test-image-isolation:
     bash test/image_tag_isolation.sh
+
+test-runtime:
+    bash test/runtime_image.sh
 
 test-ros *args: _image-test
     net="ps-test-ros-$$" && docker network create "$net" >/dev/null && \

@@ -3,15 +3,20 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 stage=$1
-if [[ -n ${GITHUB_ACTIONS:-} ]]; then
+service_name=$stage
+target_override=
+if [[ $stage == runtime-test ]]; then
+  service_name=runtime
+  target_override=runtime-test
+elif [[ -n ${GITHUB_ACTIONS:-} ]]; then
   exec ./script/build.sh "$stage"
 fi
 
 ./script/build.sh test-tools-stage
 tools=${TEST_TOOLS_IMAGE:-test-tools:$(tr -d '[:space:]' < .base/.version)}
 
-service="$(docker compose -f compose.yaml --env-file .env.generated config --format json "$stage" |
-  jq -c --arg s "$stage" '.services[$s].build')"
+service="$(docker compose -f compose.yaml --env-file .env.generated config --format json "$service_name" |
+  jq -c --arg s "$service_name" --arg t "$target_override" '.services[$s].build | if $t != "" then .target = $t else . end')"
 args=()
 while IFS= read -r arg; do
   args+=(--build-arg "$arg")

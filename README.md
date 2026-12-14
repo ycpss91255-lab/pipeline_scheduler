@@ -84,6 +84,21 @@ ros2 run pipeline_scheduler pipeline_scheduler --ros-args -r __ns:=/vision \
   --params-file config/pipeline_scheduler.param.yaml --params-file <部署參數檔>
 ```
 
+### 用 runtime 映像啟動
+
+`just docker build runtime` 建出 runtime 映像（`<DOCKER_HUB_USER>/pipeline_scheduler:runtime`；本機用 `script/local/build.sh runtime` 建的 tag 會帶分支名稱，用 `script/local/image.sh runtime` 查）。映像裡只有排程器執行檔與 `pipeline_scheduler_msgs` 的 install，沒有原始碼與建置工具。entrypoint 會先載入 ROS 與 install 的環境，`pipeline_scheduler` 在 PATH 上。範例參數檔是 repo 內的 `config/pipeline_scheduler.param.yaml`，連同部署參數檔與 pipeline 的 `config.toml` 掛進容器：
+
+```bash
+docker run --rm --network host \
+  -v "$PWD/config/pipeline_scheduler.param.yaml:/params/pipeline_scheduler.param.yaml:ro" \
+  -v "<pipeline config 目錄>:/config:ro" \
+  <DOCKER_HUB_USER>/pipeline_scheduler:runtime \
+  pipeline_scheduler --ros-args -r __ns:=/vision \
+    --params-file /params/pipeline_scheduler.param.yaml --params-file <部署參數檔>
+```
+
+範例參數檔讀 `/config/pipeline.toml`；沒有給 config 時，排程器會以非 0 結束。
+
 ### 輸入輸出
 
 endpoint 都是 private 名稱（`~/` = node 全名，例 `/vision/pipeline_scheduler`），QoS 照契約 1.5。

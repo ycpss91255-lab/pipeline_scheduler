@@ -1,4 +1,5 @@
 ARG BASE_IMAGE="ubuntu:24.04"
+ARG RUNTIME_BASE_IMAGE="ros:humble-ros-core"
 ARG TEST_TOOLS_IMAGE
 
 # hadolint ignore=DL3006
@@ -210,3 +211,93 @@ COPY .base/dist/test/bats/smoke/devel-test/ /smoke_test/
 ARG USER
 USER "${USER}"
 RUN bats /smoke_test/
+
+FROM rust-base AS builder
+
+SHELL ["/bin/bash", "-x", "-euo", "pipefail", "-c"]
+
+WORKDIR /build_ws
+COPY Cargo.toml Cargo.lock ./
+COPY app/ app/
+COPY core/ core/
+COPY contract/ contract/
+COPY step/ step/
+COPY schema/ schema/
+COPY ros/ ros/
+COPY pipeline_scheduler_msgs/ pipeline_scheduler_msgs/
+
+RUN set +u && \
+    source "/opt/ros/${ROS_DISTRO}/setup.bash" && \
+    colcon build --merge-install --base-paths pipeline_scheduler_msgs \
+        --packages-select pipeline_scheduler_msgs --install-base /build_ws/install && \
+    source /build_ws/install/setup.bash && \
+    cargo build --release --locked --manifest-path ros/Cargo.toml \
+        --target-dir /build_ws/target --bin pipeline_scheduler && \
+    install -D -m 0755 /build_ws/target/release/pipeline_scheduler \
+        /build_ws/install/lib/pipeline_scheduler/pipeline_scheduler
+
+# hadolint ignore=DL3006
+FROM ${RUNTIME_BASE_IMAGE} AS runtime-base
+
+ARG DEBIAN_FRONTEND=noninteractive
+ARG RUNTIME_BASE_IMAGE
+ARG BASE_IMAGE_DIGEST=""
+
+COPY --chmod=0755 .base/dist/script/docker/build/apt-retry.sh /usr/local/libexec/base/apt-retry.sh
+COPY .base/dist/script/docker/build/80-base-retries /etc/apt/apt.conf.d/80-base-retries
+RUN /usr/local/libexec/base/apt-retry.sh 4 15 -- apt-get install -y --no-install-recommends \
+        tini \
+        "ros-${ROS_DISTRO}-tf2-msgs" \
+        "ros-${ROS_DISTRO}-rosbag2-interfaces" \
+        && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/* && \
+    mkdir -p /usr/local/share/base && \
+    _ref_digest=""; \
+    case "${RUNTIME_BASE_IMAGE}" in \
+      *@sha256:*) _ref_digest="sha256:${RUNTIME_BASE_IMAGE##*@sha256:}" ;; \
+    esac; \
+    { \
+      echo "base_image_ref=${RUNTIME_BASE_IMAGE}"; \
+      if [ -n "${_ref_digest}" ]; then \
+        echo "base_image_pin=digest"; \
+      else \
+        echo "base_image_pin=none"; \
+      fi; \
+      echo "base_image_digest=${BASE_IMAGE_DIGEST}"; \
+      sed -n 's/^PRETTY_NAME=/base_os=/p' /etc/os-release; \
+    } > /usr/local/share/base/base-image.env && \
+    dpkg-query -W > /usr/local/share/base/packages.txt
+
+LABEL org.opencontainers.image.base.name="${RUNTIME_BASE_IMAGE}" \
+      org.opencontainers.image.base.digest="${BASE_IMAGE_DIGEST}"
+
+FROM runtime-base AS runtime
+
+ARG USER_NAME="user"
+ARG USER_GROUP="user"
+ARG USER_UID=1000
+ARG USER_GID=1000
+ARG ENTRYPOINT_FILE="script/entrypoint.sh"
+
+RUN groupadd -g "${USER_GID}" "${USER_GROUP}" && \
+    useradd -m -l -s /bin/bash -u "${USER_UID}" -g "${USER_GID}" "${USER_NAME}"
+
+COPY --from=builder /build_ws/install /opt/pipeline_scheduler/install
+RUN ln -s /opt/pipeline_scheduler/install/lib/pipeline_scheduler/pipeline_scheduler /usr/local/bin/pipeline_scheduler
+
+COPY --chmod=0755 "./${ENTRYPOINT_FILE}" /entrypoint.sh
+COPY --chmod=0755 .base/dist/script/docker/runtime/ /usr/local/lib/base/
+
+USER "${USER_NAME}"
+ENV HOME="/home/${USER_NAME}"
+WORKDIR "${HOME}"
+
+ENTRYPOINT ["/usr/local/lib/base/entrypoint.sh"]
+CMD ["bash"]
+
+FROM runtime AS runtime-test
+
+COPY .base/dist/test/bats/smoke/smoke.sh /usr/local/lib/base/smoke.sh
+ARG RUNTIME_SMOKE_CMD='set +u && source "/opt/ros/${ROS_DISTRO}/setup.bash" && source /opt/pipeline_scheduler/install/setup.bash && bash /usr/local/lib/base/smoke.sh /opt/pipeline_scheduler/install/lib && ! ldd "$(command -v pipeline_scheduler)" | grep "not found"'
+RUN bash -c "${RUNTIME_SMOKE_CMD}"

@@ -17,3 +17,6 @@ coverage/
 .docker.xauth
 log/
 /deploy/
+/target/
+/.cargo-home/
+/.ros_ws/
