@@ -16,6 +16,51 @@ OLD = ".github/workflows/gate.yml"
 
 check(not os.path.exists(OLD), f"{OLD} removed", "old hand-written gate workflow still present")
 
+MON = ".github/workflows/base-version-monitor.yaml"
+MON_SCRIPT = ".base/dist/script/base/check-base-version.sh"
+mon = None
+if not os.path.isfile(MON):
+    fail(f"{MON} missing")
+else:
+    with open(MON, encoding="utf-8") as fh:
+        try:
+            mon = yaml.safe_load(fh) or {}
+        except yaml.YAMLError as e:
+            fail(f"{MON}: invalid YAML: {e}")
+if isinstance(mon, dict):
+    ok(f"{MON} present")
+    check(mon.get("name") == "Base Version Monitor", f"{MON}: name `Base Version Monitor`", f"got {mon.get('name')!r}")
+    mon_on = mon.get("on", mon.get(True))
+    if not isinstance(mon_on, dict):
+        mon_on = {}
+    crons = [s.get("cron") for s in (mon_on.get("schedule") or []) if isinstance(s, dict)]
+    check(crons == ["37 5 * * 1"], f"{MON}: on.schedule cron '37 5 * * 1'", f"got {crons!r}")
+    check("workflow_dispatch" in mon_on, f"{MON}: on.workflow_dispatch", "missing")
+    check(set(mon_on) == {"schedule", "workflow_dispatch"}, f"{MON}: only schedule and workflow_dispatch triggers",
+          f"got {sorted(map(str, mon_on))!r}")
+    perms = mon.get("permissions")
+    check(perms == {"contents": "read", "issues": "write"}, f"{MON}: permissions contents read, issues write",
+          f"got {perms!r}")
+    mjobs = mon.get("jobs") or {}
+    mjob = mjobs.get("check") if isinstance(mjobs, dict) else None
+    if not isinstance(mjob, dict):
+        fail(f"{MON}: job `check` missing")
+    else:
+        ok(f"{MON}: job `check`")
+        check(mjob.get("runs-on") == "ubuntu-latest", f"{MON}: job `check` runs-on ubuntu-latest",
+              f"got {mjob.get('runs-on')!r}")
+        msteps = [s for s in (mjob.get("steps") or []) if isinstance(s, dict)]
+        check(any(s.get("uses") == "actions/checkout@v7" for s in msteps), f"{MON}: job `check` uses actions/checkout@v7")
+        runs = [s for s in msteps if str(s.get("run", "")).strip() == f"./{MON_SCRIPT} run"]
+        check(len(runs) == 1, f"{MON}: job `check` runs `./{MON_SCRIPT} run`")
+        if runs:
+            env = runs[0].get("env") or {}
+            check(str(env.get("GH_TOKEN", "")).replace(" ", "") == "${{github.token}}",
+                  f"{MON}: GH_TOKEN from github.token", f"got {env.get('GH_TOKEN')!r}")
+            check(str(env.get("GH_REPO", "")).replace(" ", "") == "${{github.repository}}",
+                  f"{MON}: GH_REPO from github.repository", f"got {env.get('GH_REPO')!r}")
+check(os.path.isfile(MON_SCRIPT) and os.access(MON_SCRIPT, os.X_OK), f"{MON_SCRIPT} present and executable")
+
 if not os.path.isfile(MAIN):
     fail(f"{MAIN} missing")
     print(f"ci_gate: {len(fails)} check(s) failed")
