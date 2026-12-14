@@ -136,6 +136,58 @@ else:
     check("BASE_IMAGE=ros:humble-ros-base" in build_args,
           f"{MAIN}: call-docker-build build_args BASE_IMAGE=ros:humble-ros-base", f"got {w.get('build_args')!r}")
 
+tags = push.get("tags") if isinstance(push, dict) else None
+if isinstance(tags, str):
+    tags = [tags]
+check(bool(tags) and "v*" in tags, f"{MAIN}: on.push.tags includes 'v*'", f"got {tags!r}")
+
+def worker_ref(j):
+    return str(j.get("uses", "")).rpartition("@")[2] if isinstance(j, dict) else ""
+
+def jobs_using(worker):
+    prefix = f"ycpss91255-lab/base/.github/workflows/{worker}@"
+    return {k: v for k, v in jobs.items() if isinstance(v, dict) and str(v.get("uses", "")).startswith(prefix)}
+
+build_ref = worker_ref(build)
+
+pubs = jobs_using("publish-worker.yaml")
+check(len(pubs) == 1, f"{MAIN}: exactly one job uses base publish-worker.yaml", f"got {sorted(pubs)!r}")
+for name, pub in pubs.items():
+    check(worker_ref(pub) == build_ref and bool(build_ref),
+          f"{MAIN}: {name} publish-worker pinned to the build-worker ref", f"got {worker_ref(pub)!r} vs {build_ref!r}")
+    cond = str(pub.get("if", "")).replace(" ", "")
+    check("startsWith(github.ref,'refs/tags/v')" in cond,
+          f"{MAIN}: {name} runs only on v* tags", f"got if {pub.get('if')!r}")
+    check("call-docker-build" in as_list(pub.get("needs")), f"{MAIN}: {name} needs call-docker-build")
+    perms = pub.get("permissions")
+    check(isinstance(perms, dict) and perms.get("packages") == "write" and perms.get("contents") == "read",
+          f"{MAIN}: {name} permissions contents read, packages write", f"got {perms!r}")
+    pw = pub.get("with") or {}
+    check(pw.get("image_name") == "pipeline_scheduler",
+          f"{MAIN}: {name} image_name pipeline_scheduler", f"got {pw.get('image_name')!r}")
+    check(pw.get("target") == "runtime", f"{MAIN}: {name} target runtime", f"got {pw.get('target')!r}")
+    plats = sorted(p.strip() for p in str(pw.get("platforms", "")).split(",") if p.strip())
+    check(plats == ["linux/amd64", "linux/arm64"],
+          f"{MAIN}: {name} platforms linux/amd64,linux/arm64", f"got {pw.get('platforms')!r}")
+    check("BASE_IMAGE=ros:humble-ros-base" in str(pw.get("build_args", "")).split(),
+          f"{MAIN}: {name} build_args BASE_IMAGE=ros:humble-ros-base", f"got {pw.get('build_args')!r}")
+
+rels = jobs_using("release-worker.yaml")
+check(len(rels) == 1, f"{MAIN}: exactly one job uses base release-worker.yaml", f"got {sorted(rels)!r}")
+for name, rel in rels.items():
+    check(worker_ref(rel) == build_ref and bool(build_ref),
+          f"{MAIN}: {name} release-worker pinned to the build-worker ref", f"got {worker_ref(rel)!r} vs {build_ref!r}")
+    cond = str(rel.get("if", "")).replace(" ", "")
+    check("startsWith(github.ref,'refs/tags/" in cond,
+          f"{MAIN}: {name} runs only on tags", f"got if {rel.get('if')!r}")
+    perms = rel.get("permissions")
+    check(perms == {"contents": "write"}, f"{MAIN}: {name} permissions contents write only", f"got {perms!r}")
+    rw = rel.get("with") or {}
+    check(rw.get("archive_name_prefix") == "pipeline_scheduler",
+          f"{MAIN}: {name} archive_name_prefix pipeline_scheduler", f"got {rw.get('archive_name_prefix')!r}")
+check(os.path.isfile("doc/changelog/CHANGELOG.md"), "doc/changelog/CHANGELOG.md present",
+      "release-worker uses it as the release body")
+
 job = jobs.get("gate")
 if not isinstance(job, dict):
     fail(f"{MAIN}: job `gate` missing")
@@ -144,6 +196,9 @@ if not isinstance(job, dict):
 ok(f"{MAIN}: job `gate`")
 check(job.get("name", "gate") == "gate", f"{MAIN}: job `gate` check name is `gate`", f"got {job.get('name')!r}")
 check("call-docker-build" in as_list(job.get("needs")), f"{MAIN}: job `gate` needs call-docker-build")
+for name in list(pubs) + list(rels):
+    check(name not in as_list(job.get("needs")), f"{MAIN}: job `gate` does not need {name}",
+          "tag-only jobs are skipped on PRs")
 check("always()" in str(job.get("if", "")), f"{MAIN}: job `gate` runs if: always()",
       "a skipped required check counts as passing")
 
