@@ -73,6 +73,16 @@ for recipe in ("test", "lint"):
     else:
         fail(f"{f}: no step of job `gate` runs `just {recipe}`")
 
+checkouts = [s for s in steps if isinstance(s, dict) and str(s.get("uses", "")).startswith("actions/checkout@")]
+if not checkouts:
+    fail(f"{f}: job `gate` has no actions/checkout step")
+for s in checkouts:
+    depth = (s.get("with") or {}).get("fetch-depth")
+    if str(depth) == "0":
+        ok(f"{f}: job `gate` checkout fetches full history (fetch-depth: 0)")
+    else:
+        fail(f"{f}: job `gate` checkout must fetch full history for the .base subtree check (fetch-depth: 0, got {depth!r})")
+
 if fails:
     print(f"ci_gate: {len(fails)} check(s) failed")
     sys.exit(1)
