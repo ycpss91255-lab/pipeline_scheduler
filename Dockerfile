@@ -214,7 +214,7 @@ RUN bats /smoke_test/
 
 FROM rust-base AS builder
 
-SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+SHELL ["/bin/bash", "-x", "-euo", "pipefail", "-c"]
 
 WORKDIR /build_ws
 COPY Cargo.toml Cargo.lock ./
