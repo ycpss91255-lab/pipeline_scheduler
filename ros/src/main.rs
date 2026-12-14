@@ -135,8 +135,20 @@ impl State {
         }
     }
 
-    fn on_run(&mut self, req: Run_Request) -> Run_Response {
+    fn on_run(&mut self, req: Run_Request, info: ServiceInfo) -> Run_Response {
         let pipeline = req.pipeline.clone();
+        let guid: Vec<String> = info
+            .request_id
+            .writer_guid
+            .iter()
+            .map(|b| format!("{:02x}", *b as u8))
+            .collect();
+        let guid = guid.concat();
+        log_debug!(
+            &self.logger,
+            "run request: writer_guid={guid} sequence_number={}",
+            info.request_id.sequence_number
+        );
         let run = RunRequest {
             pipeline: req.pipeline,
             outputs: req.outputs,
@@ -157,6 +169,13 @@ impl State {
             res.accepted = r.accepted;
             res.reason = r.reason;
         }
+        log_debug!(
+            &self.logger,
+            "run response: writer_guid={guid} sequence_number={} accepted={} request_id={}",
+            info.request_id.sequence_number,
+            res.accepted,
+            res.request_id
+        );
         res
     }
 
@@ -350,9 +369,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     state.lock().unwrap().status_topic = status_sub.topic_name();
     let s = Arc::clone(&state);
-    let _run_srv = node.create_service::<Run, _>("~/run", move |req: Run_Request| {
-        s.lock().unwrap().on_run(req)
-    })?;
+    let _run_srv = node
+        .create_service::<Run, _>("~/run", move |req: Run_Request, info: ServiceInfo| {
+            s.lock().unwrap().on_run(req, info)
+        })?;
     let s = Arc::clone(&state);
     let _timer = node.create_timer_repeating(Duration::from_millis(tick_ms), move || {
         s.lock().unwrap().on_tick()

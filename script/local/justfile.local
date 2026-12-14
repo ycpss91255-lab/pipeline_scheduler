@@ -44,6 +44,9 @@ test-ros *args: _image-test
     ./script/local/run.sh test --network "$net" -e ROS_LOG_DIR=/tmp/ros_log \
       -e CARGO_HOME=/work/.ros_ws/cargo-home -- bash test/ros_rust.sh "$@"
 
+repro-53 rounds="5" cpus="1" parallel="1": _image-test
+    bash script/local/repro_53.sh "$@"
+
 test-isolation *args: _image-devel
     ROS_RUST_IMAGE="$(./script/local/image.sh devel)" bash test/isolation.sh "$@"
 
