@@ -36,7 +36,13 @@ fn ready(request_id: &str, inputs: &[(&str, &str)]) -> Ready<String> {
     }
 }
 
-fn data(b: &mut InputBuffer<String>, port: &str, request_id: &str, v: &str, now: Duration) -> Vec<Ready<String>> {
+fn data(
+    b: &mut InputBuffer<String>,
+    port: &str,
+    request_id: &str,
+    v: &str,
+    now: Duration,
+) -> Vec<Ready<String>> {
     b.on_data(port, request_id, s(v), now)
         .unwrap_or_else(|e| panic!("on_data({port}, {request_id}): {e}"))
 }
@@ -55,11 +61,21 @@ fn data_first_a_skipped_port_is_not_waited_for() {
 #[test]
 fn command_first_it_runs_when_the_other_inputs_arrive() {
     let mut b = paired(&["image", "mask"]);
-    assert_eq!(b.on_once_skipping("r1", &names(&["mask"]), 1000, T0), Pairing::Waiting);
+    assert_eq!(
+        b.on_once_skipping("r1", &names(&["mask"]), 1000, T0),
+        Pairing::Waiting
+    );
     assert_eq!(b.waiting(), vec!["r1"]);
-    assert_eq!(data(&mut b, "image", "r1", "I", T0 + ms(5)), vec![ready("r1", &[("image", "I")])]);
+    assert_eq!(
+        data(&mut b, "image", "r1", "I", T0 + ms(5)),
+        vec![ready("r1", &[("image", "I")])]
+    );
     assert!(b.waiting().is_empty());
-    assert_eq!(b.expire(T0 + ms(2000)), vec![], "a request that ran does not expire");
+    assert_eq!(
+        b.expire(T0 + ms(2000)),
+        vec![],
+        "a request that ran does not expire"
+    );
 }
 
 #[test]
@@ -127,10 +143,22 @@ fn all_ports_skipped_with_timeout_zero_runs_at_once() {
 #[test]
 fn timeout_names_only_the_missing_ports_that_were_not_skipped() {
     let mut b = paired(&["image", "mask", "depth"]);
-    assert_eq!(b.on_once_skipping("r3", &names(&["mask"]), 1000, T0), Pairing::Waiting);
+    assert_eq!(
+        b.on_once_skipping("r3", &names(&["mask"]), 1000, T0),
+        Pairing::Waiting
+    );
     let missing = b.expire(T0 + ms(1000));
-    assert_eq!(missing, vec![Missing { request_id: s("r3"), ports: vec![s("image"), s("depth")] }]);
-    assert_eq!(missing[0].detail(), "inputs 'image', 'depth' for request r3 did not arrive");
+    assert_eq!(
+        missing,
+        vec![Missing {
+            request_id: s("r3"),
+            ports: vec![s("image"), s("depth")]
+        }]
+    );
+    assert_eq!(
+        missing[0].detail(),
+        "inputs 'image', 'depth' for request r3 did not arrive"
+    );
 }
 
 #[test]
@@ -138,17 +166,30 @@ fn timeout_zero_fails_naming_only_the_ports_not_skipped() {
     let mut b = paired(&["image", "mask"]);
     assert_eq!(
         b.on_once_skipping("r1", &names(&["mask"]), 0, T0),
-        Pairing::Missing(Missing { request_id: s("r1"), ports: vec![s("image")] })
+        Pairing::Missing(Missing {
+            request_id: s("r1"),
+            ports: vec![s("image")]
+        })
     );
 }
 
 #[test]
 fn skipping_applies_only_to_that_request() {
     let mut b = paired(&["image", "mask"]);
-    assert_eq!(b.on_once_skipping("r1", &names(&["mask"]), 1000, T0), Pairing::Waiting);
+    assert_eq!(
+        b.on_once_skipping("r1", &names(&["mask"]), 1000, T0),
+        Pairing::Waiting
+    );
     assert_eq!(b.on_once("r2", 1000, T0 + ms(1)), Pairing::Waiting);
-    assert_eq!(data(&mut b, "image", "r2", "I2", T0 + ms(2)), vec![], "r2 still waits for mask");
-    assert_eq!(data(&mut b, "image", "r1", "I1", T0 + ms(3)), vec![ready("r1", &[("image", "I1")])]);
+    assert_eq!(
+        data(&mut b, "image", "r2", "I2", T0 + ms(2)),
+        vec![],
+        "r2 still waits for mask"
+    );
+    assert_eq!(
+        data(&mut b, "image", "r1", "I1", T0 + ms(3)),
+        vec![ready("r1", &[("image", "I1")])]
+    );
     assert_eq!(
         data(&mut b, "mask", "r2", "M2", T0 + ms(4)),
         vec![ready("r2", &[("image", "I2"), ("mask", "M2")])]
@@ -169,6 +210,12 @@ fn a_once_with_skipped_inputs_is_dispatched_like_any_once() {
         },
         T0,
     );
-    assert_eq!(h.action, Action::RunOnce { request_id: s("r1"), params: vec![] });
+    assert_eq!(
+        h.action,
+        Action::RunOnce {
+            request_id: s("r1"),
+            params: vec![]
+        }
+    );
     assert_eq!(d.once_requests(), vec!["r1"]);
 }

@@ -29,36 +29,66 @@ fn ready(request_id: &str, inputs: &[(&str, &str)]) -> Ready<String> {
     }
 }
 
-fn data(b: &mut InputBuffer<String>, port: &str, request_id: &str, v: &str, now: Duration) -> Vec<Ready<String>> {
+fn data(
+    b: &mut InputBuffer<String>,
+    port: &str,
+    request_id: &str,
+    v: &str,
+    now: Duration,
+) -> Vec<Ready<String>> {
     b.on_data(port, request_id, s(v), now)
         .unwrap_or_else(|e| panic!("on_data({port}, {request_id}): {e}"))
 }
 
 #[test]
 fn capacity_zero_is_an_error() {
-    let err = InputBuffer::<String>::new(0).err().expect("capacity 0 must be rejected");
-    assert!(err.to_string().contains("scheduler.input_buffer"), "error names the parameter: {err}");
+    let err = InputBuffer::<String>::new(0)
+        .err()
+        .expect("capacity 0 must be rejected");
+    assert!(
+        err.to_string().contains("scheduler.input_buffer"),
+        "error names the parameter: {err}"
+    );
 }
 
 #[test]
 fn a_port_registered_twice_is_an_error_naming_it() {
     let mut b = single();
-    let err = b.add_port("in", InputKind::Latest).err().expect("duplicate port");
-    assert!(err.to_string().contains("'in'"), "error names the port: {err}");
+    let err = b
+        .add_port("in", InputKind::Latest)
+        .err()
+        .expect("duplicate port");
+    assert!(
+        err.to_string().contains("'in'"),
+        "error names the port: {err}"
+    );
 }
 
 #[test]
 fn data_for_an_unknown_port_is_an_error_naming_it() {
     let mut b = single();
-    let err = b.on_data("nope", "r1", s("x"), T0).err().expect("unknown port");
-    assert!(err.to_string().contains("'nope'"), "error names the port: {err}");
+    let err = b
+        .on_data("nope", "r1", s("x"), T0)
+        .err()
+        .expect("unknown port");
+    assert!(
+        err.to_string().contains("'nope'"),
+        "error names the port: {err}"
+    );
 }
 
 #[test]
 fn data_first_the_command_runs_at_once_with_that_input() {
     let mut b = single();
-    assert_eq!(data(&mut b, "in", "r1", "A", T0), vec![], "no ONCE waiting yet");
-    assert_eq!(b.on_once("r1", 1000, T0 + ms(5)), Pairing::Ready(ready("r1", &[("in", "A")])));
+    assert_eq!(
+        data(&mut b, "in", "r1", "A", T0),
+        vec![],
+        "no ONCE waiting yet"
+    );
+    assert_eq!(
+        b.on_once("r1", 1000, T0 + ms(5)),
+        Pairing::Ready(ready("r1", &[("in", "A")]))
+    );
     assert!(b.waiting().is_empty());
 }
 
@@ -68,9 +98,16 @@ fn command_first_it_waits_and_runs_when_the_input_arrives() {
     assert_eq!(b.on_once("r1", 1000, T0), Pairing::Waiting);
     assert_eq!(b.waiting(), vec!["r1"]);
     assert_eq!(b.expire(T0 + ms(500)), vec![], "not due yet");
-    assert_eq!(data(&mut b, "in", "r1", "A", T0 + ms(500)), vec![ready("r1", &[("in", "A")])]);
+    assert_eq!(
+        data(&mut b, "in", "r1", "A", T0 + ms(500)),
+        vec![ready("r1", &[("in", "A")])]
+    );
     assert!(b.waiting().is_empty());
-    assert_eq!(b.expire(T0 + ms(2000)), vec![], "a request that ran does not expire");
+    assert_eq!(
+        b.expire(T0 + ms(2000)),
+        vec![],
+        "a request that ran does not expire"
+    );
 }
 
 #[test]
@@ -79,7 +116,11 @@ fn with_several_paired_ports_it_runs_only_when_all_arrived() {
     b.add_port("image", InputKind::Paired).unwrap();
     b.add_port("mask", InputKind::Paired).unwrap();
     assert_eq!(data(&mut b, "image", "r1", "I", T0), vec![]);
-    assert_eq!(b.on_once("r1", 1000, T0 + ms(1)), Pairing::Waiting, "mask still missing");
+    assert_eq!(
+        b.on_once("r1", 1000, T0 + ms(1)),
+        Pairing::Waiting,
+        "mask still missing"
+    );
     assert_eq!(
         data(&mut b, "mask", "r1", "M", T0 + ms(2)),
         vec![ready("r1", &[("image", "I"), ("mask", "M")])]
@@ -90,11 +131,25 @@ fn with_several_paired_ports_it_runs_only_when_all_arrived() {
 fn another_requests_data_is_never_taken() {
     let mut b = single();
     data(&mut b, "in", "r0", "OLD", T0);
-    assert_eq!(b.on_once("r1", 1000, T0 + ms(1)), Pairing::Waiting, "r0's input is not r1's");
-    assert_eq!(data(&mut b, "in", "r2", "OTHER", T0 + ms(2)), vec![], "r2 is not waiting");
+    assert_eq!(
+        b.on_once("r1", 1000, T0 + ms(1)),
+        Pairing::Waiting,
+        "r0's input is not r1's"
+    );
+    assert_eq!(
+        data(&mut b, "in", "r2", "OTHER", T0 + ms(2)),
+        vec![],
+        "r2 is not waiting"
+    );
     assert_eq!(b.waiting(), vec!["r1"]);
-    assert_eq!(data(&mut b, "in", "r1", "MINE", T0 + ms(3)), vec![ready("r1", &[("in", "MINE")])]);
-    assert_eq!(b.on_once("r2", 1000, T0 + ms(4)), Pairing::Ready(ready("r2", &[("in", "OTHER")])));
+    assert_eq!(
+        data(&mut b, "in", "r1", "MINE", T0 + ms(3)),
+        vec![ready("r1", &[("in", "MINE")])]
+    );
+    assert_eq!(
+        b.on_once("r2", 1000, T0 + ms(4)),
+        Pairing::Ready(ready("r2", &[("in", "OTHER")]))
+    );
 }
 
 #[test]
@@ -103,16 +158,29 @@ fn several_onces_wait_side_by_side() {
     assert_eq!(b.on_once("r1", 1000, T0), Pairing::Waiting);
     assert_eq!(b.on_once("r2", 1000, T0 + ms(1)), Pairing::Waiting);
     assert_eq!(b.waiting(), vec!["r1", "r2"], "in arrival order");
-    assert_eq!(data(&mut b, "in", "r2", "B", T0 + ms(2)), vec![ready("r2", &[("in", "B")])]);
-    assert_eq!(data(&mut b, "in", "r1", "A", T0 + ms(3)), vec![ready("r1", &[("in", "A")])]);
+    assert_eq!(
+        data(&mut b, "in", "r2", "B", T0 + ms(2)),
+        vec![ready("r2", &[("in", "B")])]
+    );
+    assert_eq!(
+        data(&mut b, "in", "r1", "A", T0 + ms(3)),
+        vec![ready("r1", &[("in", "A")])]
+    );
 }
 
 #[test]
 fn an_input_is_consumed_when_its_once_runs() {
     let mut b = single();
     data(&mut b, "in", "r1", "A", T0);
-    assert!(matches!(b.on_once("r1", 1000, T0 + ms(1)), Pairing::Ready(_)));
-    assert_eq!(b.on_once("r1", 1000, T0 + ms(2)), Pairing::Waiting, "A was used by the first ONCE");
+    assert!(matches!(
+        b.on_once("r1", 1000, T0 + ms(1)),
+        Pairing::Ready(_)
+    ));
+    assert_eq!(
+        b.on_once("r1", 1000, T0 + ms(2)),
+        Pairing::Waiting,
+        "A was used by the first ONCE"
+    );
 }
 
 #[test]
@@ -120,7 +188,10 @@ fn a_second_input_for_the_same_request_replaces_the_first() {
     let mut b = single();
     data(&mut b, "in", "r1", "A", T0);
     data(&mut b, "in", "r1", "A2", T0 + ms(1));
-    assert_eq!(b.on_once("r1", 1000, T0 + ms(2)), Pairing::Ready(ready("r1", &[("in", "A2")])));
+    assert_eq!(
+        b.on_once("r1", 1000, T0 + ms(2)),
+        Pairing::Ready(ready("r1", &[("in", "A2")]))
+    );
 }
 
 #[test]
@@ -130,9 +201,19 @@ fn past_the_capacity_the_oldest_input_is_dropped() {
     data(&mut b, "in", "r1", "A", T0);
     data(&mut b, "in", "r2", "B", T0 + ms(1));
     data(&mut b, "in", "r3", "C", T0 + ms(2));
-    assert_eq!(b.on_once("r1", 1000, T0 + ms(3)), Pairing::Waiting, "r1 was dropped");
-    assert_eq!(b.on_once("r2", 1000, T0 + ms(4)), Pairing::Ready(ready("r2", &[("in", "B")])));
-    assert_eq!(b.on_once("r3", 1000, T0 + ms(5)), Pairing::Ready(ready("r3", &[("in", "C")])));
+    assert_eq!(
+        b.on_once("r1", 1000, T0 + ms(3)),
+        Pairing::Waiting,
+        "r1 was dropped"
+    );
+    assert_eq!(
+        b.on_once("r2", 1000, T0 + ms(4)),
+        Pairing::Ready(ready("r2", &[("in", "B")]))
+    );
+    assert_eq!(
+        b.on_once("r3", 1000, T0 + ms(5)),
+        Pairing::Ready(ready("r3", &[("in", "C")]))
+    );
 }
 
 #[test]
@@ -155,8 +236,17 @@ fn timeout_fails_naming_the_missing_port() {
     assert_eq!(b.next_deadline(), Some(T0 + ms(1000)));
     assert_eq!(b.expire(T0 + ms(999)), vec![]);
     let missing = b.expire(T0 + ms(1000));
-    assert_eq!(missing, vec![Missing { request_id: s("r3"), ports: vec![s("in")] }]);
-    assert_eq!(missing[0].detail(), "input 'in' for request r3 did not arrive");
+    assert_eq!(
+        missing,
+        vec![Missing {
+            request_id: s("r3"),
+            ports: vec![s("in")]
+        }]
+    );
+    assert_eq!(
+        missing[0].detail(),
+        "input 'in' for request r3 did not arrive"
+    );
     assert!(b.waiting().is_empty());
     assert_eq!(b.next_deadline(), None);
     assert_eq!(b.expire(T0 + ms(5000)), vec![], "reported once");
@@ -172,17 +262,34 @@ fn timeout_names_only_the_ports_still_missing() {
     data(&mut b, "mask", "r3", "M", T0 + ms(10));
     let missing = b.expire(T0 + ms(1000));
     assert_eq!(missing.len(), 1);
-    assert_eq!(missing[0].ports, vec![s("image"), s("depth")], "in registration order");
-    assert_eq!(missing[0].detail(), "inputs 'image', 'depth' for request r3 did not arrive");
+    assert_eq!(
+        missing[0].ports,
+        vec![s("image"), s("depth")],
+        "in registration order"
+    );
+    assert_eq!(
+        missing[0].detail(),
+        "inputs 'image', 'depth' for request r3 did not arrive"
+    );
 }
 
 #[test]
 fn an_input_at_the_deadline_is_too_late() {
     let mut b = single();
     b.on_once("r1", 1000, T0);
-    assert_eq!(data(&mut b, "in", "r1", "A", T0 + ms(1000)), vec![], "deadline checked first");
+    assert_eq!(
+        data(&mut b, "in", "r1", "A", T0 + ms(1000)),
+        vec![],
+        "deadline checked first"
+    );
     let missing = b.expire(T0 + ms(1000));
-    assert_eq!(missing, vec![Missing { request_id: s("r1"), ports: vec![s("in")] }]);
+    assert_eq!(
+        missing,
+        vec![Missing {
+            request_id: s("r1"),
+            ports: vec![s("in")]
+        }]
+    );
 }
 
 #[test]
@@ -193,7 +300,13 @@ fn next_deadline_is_the_earliest_waiting_one() {
     b.on_once("r2", 1000, T0 + ms(100));
     assert_eq!(b.next_deadline(), Some(T0 + ms(1100)));
     let missing = b.expire(T0 + ms(1100));
-    assert_eq!(missing.iter().map(|m| m.request_id.as_str()).collect::<Vec<_>>(), vec!["r2"]);
+    assert_eq!(
+        missing
+            .iter()
+            .map(|m| m.request_id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["r2"]
+    );
     assert_eq!(b.next_deadline(), Some(T0 + ms(3000)));
 }
 
@@ -201,7 +314,10 @@ fn next_deadline_is_the_earliest_waiting_one() {
 fn timeout_zero_runs_now_when_everything_is_there() {
     let mut b = single();
     data(&mut b, "in", "r1", "A", T0);
-    assert_eq!(b.on_once("r1", 0, T0 + ms(1)), Pairing::Ready(ready("r1", &[("in", "A")])));
+    assert_eq!(
+        b.on_once("r1", 0, T0 + ms(1)),
+        Pairing::Ready(ready("r1", &[("in", "A")]))
+    );
 }
 
 #[test]
@@ -209,7 +325,10 @@ fn timeout_zero_fails_now_when_an_input_is_missing() {
     let mut b = single();
     assert_eq!(
         b.on_once("r1", 0, T0),
-        Pairing::Missing(Missing { request_id: s("r1"), ports: vec![s("in")] })
+        Pairing::Missing(Missing {
+            request_id: s("r1"),
+            ports: vec![s("in")]
+        })
     );
     assert!(b.waiting().is_empty(), "nothing left waiting");
     assert_eq!(b.next_deadline(), None);
@@ -233,8 +352,14 @@ fn a_latest_port_ignores_any_request_id_and_is_not_consumed() {
     let mut b = InputBuffer::new(4).unwrap();
     b.add_port("prompt", InputKind::Latest).unwrap();
     data(&mut b, "prompt", "whatever", "P", T0);
-    assert_eq!(b.on_once("r1", 1000, T0 + ms(1)), Pairing::Ready(ready("r1", &[("prompt", "P")])));
-    assert_eq!(b.on_once("r2", 1000, T0 + ms(2)), Pairing::Ready(ready("r2", &[("prompt", "P")])));
+    assert_eq!(
+        b.on_once("r1", 1000, T0 + ms(1)),
+        Pairing::Ready(ready("r1", &[("prompt", "P")]))
+    );
+    assert_eq!(
+        b.on_once("r2", 1000, T0 + ms(2)),
+        Pairing::Ready(ready("r2", &[("prompt", "P")]))
+    );
 }
 
 #[test]
@@ -257,7 +382,10 @@ fn a_latest_message_can_complete_several_waiting_onces() {
     assert_eq!(b.on_once("r2", 1000, T0 + ms(1)), Pairing::Waiting);
     assert_eq!(
         data(&mut b, "prompt", "", "P", T0 + ms(2)),
-        vec![ready("r1", &[("prompt", "P")]), ready("r2", &[("prompt", "P")])],
+        vec![
+            ready("r1", &[("prompt", "P")]),
+            ready("r2", &[("prompt", "P")])
+        ],
         "in arrival order"
     );
     assert!(b.waiting().is_empty());

@@ -25,7 +25,11 @@ pub struct Missing {
 impl Missing {
     pub fn detail(&self) -> String {
         let names: Vec<String> = self.ports.iter().map(|p| format!("'{p}'")).collect();
-        let noun = if self.ports.len() == 1 { "input" } else { "inputs" };
+        let noun = if self.ports.len() == 1 {
+            "input"
+        } else {
+            "inputs"
+        };
         format!(
             "{noun} {} for request {} did not arrive",
             names.join(", "),
@@ -115,7 +119,9 @@ impl<T: Clone> InputBuffer<T> {
 
     pub fn add_port(&mut self, port: &str, kind: InputKind) -> Result<(), InputError> {
         if self.ports.iter().any(|p| p.name == port) {
-            return Err(InputError(format!("input port '{port}' is already registered")));
+            return Err(InputError(format!(
+                "input port '{port}' is already registered"
+            )));
         }
         let slot = match kind {
             InputKind::Paired => Slot::Paired(VecDeque::new()),
@@ -128,14 +134,24 @@ impl<T: Clone> InputBuffer<T> {
         Ok(())
     }
 
-    pub fn on_data(&mut self, port: &str, request_id: &str, value: T, now: Duration) -> Result<Vec<Ready<T>>, InputError> {
+    pub fn on_data(
+        &mut self,
+        port: &str,
+        request_id: &str,
+        value: T,
+        now: Duration,
+    ) -> Result<Vec<Ready<T>>, InputError> {
         if !self.ports.iter().any(|p| p.name == port) {
             return Err(InputError(format!("no input port '{port}'")));
         }
         let due = self.take_due(now);
         self.due.extend(due);
         let capacity = self.capacity;
-        let p = self.ports.iter_mut().find(|p| p.name == port).expect("checked above");
+        let p = self
+            .ports
+            .iter_mut()
+            .find(|p| p.name == port)
+            .expect("checked above");
         match &mut p.slot {
             Slot::Paired(q) => {
                 if let Some(i) = q.iter().position(|(r, _)| r == request_id) {
@@ -166,7 +182,13 @@ impl<T: Clone> InputBuffer<T> {
         self.on_once_skipping(request_id, &[], timeout_ms, now)
     }
 
-    pub fn on_once_skipping(&mut self, request_id: &str, skipped: &[String], timeout_ms: u32, now: Duration) -> Pairing<T> {
+    pub fn on_once_skipping(
+        &mut self,
+        request_id: &str,
+        skipped: &[String],
+        timeout_ms: u32,
+        now: Duration,
+    ) -> Pairing<T> {
         if self.complete(request_id, skipped) {
             return Pairing::Ready(self.take(request_id, skipped));
         }

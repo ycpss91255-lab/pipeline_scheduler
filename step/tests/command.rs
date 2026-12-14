@@ -24,7 +24,13 @@ fn cmd(request_id: &str, step: &str, mode: u8, params: Vec<(String, String)>) ->
     }
 }
 
-fn status(request_id: &str, state: State, detail: &str, duration_ms: u32, stamp: Duration) -> Status {
+fn status(
+    request_id: &str,
+    state: State,
+    detail: &str,
+    duration_ms: u32,
+    stamp: Duration,
+) -> Status {
     Status {
         request_id: request_id.to_string(),
         step: "seg_a".to_string(),
@@ -72,7 +78,11 @@ fn invalid_mode_for_own_step_reports_failed() {
     let mut d = Dispatcher::new("seg_a");
     for mode in [0u8, 4, 200] {
         let h = d.on_command(cmd("r-1", "seg_a", mode, vec![]), T0);
-        assert!(matches!(h.action, Action::Invalid(_)), "mode {mode}: {:?}", h.action);
+        assert!(
+            matches!(h.action, Action::Invalid(_)),
+            "mode {mode}: {:?}",
+            h.action
+        );
         assert_eq!(h.statuses.len(), 1, "{:?}", h.statuses);
         let s = &h.statuses[0];
         assert_eq!(s.state, State::Failed);
@@ -93,7 +103,11 @@ fn invalid_mode_for_own_step_reports_failed() {
 #[test]
 fn once_reports_started_and_runs_with_params_unchanged() {
     let mut d = Dispatcher::new("seg_a");
-    let params = vec![kv("storage_level", "2"), kv("b", ""), kv("storage_level", "3")];
+    let params = vec![
+        kv("storage_level", "2"),
+        kv("b", ""),
+        kv("storage_level", "3"),
+    ];
     let h = d.on_command(cmd("r-000042", "seg_a", 1, params.clone()), T0);
     assert_eq!(
         h.action,
@@ -102,7 +116,10 @@ fn once_reports_started_and_runs_with_params_unchanged() {
             params,
         }
     );
-    assert_eq!(h.statuses, vec![status("r-000042", State::Started, "", 0, T0)]);
+    assert_eq!(
+        h.statuses,
+        vec![status("r-000042", State::Started, "", 0, T0)]
+    );
     assert_eq!(d.once_requests(), vec!["r-000042"]);
     assert!(!d.is_continuous());
 }
@@ -124,12 +141,32 @@ fn finishing_once_failed_or_timeout_carries_the_reason() {
     d.on_command(cmd("r-1", "seg_a", 1, vec![]), T0);
     d.on_command(cmd("r-2", "seg_a", 1, vec![]), T0);
     assert_eq!(
-        d.finish("r-1", Outcome::Failed("input 'data' has no message".into()), T0 + ms(12)),
-        Some(status("r-1", State::Failed, "input 'data' has no message", 12, T0 + ms(12)))
+        d.finish(
+            "r-1",
+            Outcome::Failed("input 'data' has no message".into()),
+            T0 + ms(12)
+        ),
+        Some(status(
+            "r-1",
+            State::Failed,
+            "input 'data' has no message",
+            12,
+            T0 + ms(12)
+        ))
     );
     assert_eq!(
-        d.finish("r-2", Outcome::Timeout("no result within 30 ms".into()), T0 + ms(30)),
-        Some(status("r-2", State::Timeout, "no result within 30 ms", 30, T0 + ms(30)))
+        d.finish(
+            "r-2",
+            Outcome::Timeout("no result within 30 ms".into()),
+            T0 + ms(30)
+        ),
+        Some(status(
+            "r-2",
+            State::Timeout,
+            "no result within 30 ms",
+            30,
+            T0 + ms(30)
+        ))
     );
 }
 
@@ -139,7 +176,11 @@ fn finishing_unknown_or_finished_request_reports_nothing() {
     assert_eq!(d.finish("r-x", Outcome::Done, T0), None);
     d.on_command(cmd("r-1", "seg_a", 1, vec![]), T0);
     assert!(d.finish("r-1", Outcome::Done, T0 + ms(1)).is_some());
-    assert_eq!(d.finish("r-1", Outcome::Done, T0 + ms(2)), None, "reported once only");
+    assert_eq!(
+        d.finish("r-1", Outcome::Done, T0 + ms(2)),
+        None,
+        "reported once only"
+    );
 }
 
 #[test]
@@ -150,7 +191,10 @@ fn concurrent_once_requests_run_and_report_separately() {
     assert!(matches!(h1.action, Action::RunOnce { ref request_id, .. } if request_id == "r-1"));
     assert!(matches!(h2.action, Action::RunOnce { ref request_id, .. } if request_id == "r-2"));
     assert_eq!(h1.statuses, vec![status("r-1", State::Started, "", 0, T0)]);
-    assert_eq!(h2.statuses, vec![status("r-2", State::Started, "", 0, T0 + ms(10))]);
+    assert_eq!(
+        h2.statuses,
+        vec![status("r-2", State::Started, "", 0, T0 + ms(10))]
+    );
     assert_eq!(d.once_requests(), vec!["r-1", "r-2"]);
 
     assert_eq!(
@@ -215,7 +259,13 @@ fn once_during_continuous_is_invalid_and_keeps_continuous() {
     assert!(matches!(h.action, Action::Invalid(_)), "{:?}", h.action);
     assert_eq!(
         h.statuses,
-        vec![status("r-8", State::Failed, "step is running continuously", 0, T0 + ms(1))]
+        vec![status(
+            "r-8",
+            State::Failed,
+            "step is running continuously",
+            0,
+            T0 + ms(1)
+        )]
     );
     assert!(d.is_continuous());
     assert_eq!(d.continuous_request(), Some("r-7"));
@@ -228,7 +278,10 @@ fn stop_reports_done_for_the_continuous_request_then_stops() {
     d.on_command(cmd("r-7", "seg_a", 2, vec![]), T0);
     let h = d.on_command(cmd("r-7", "seg_a", 3, vec![]), T0 + ms(500));
     assert_eq!(h.action, Action::Stop);
-    assert_eq!(h.statuses, vec![status("r-7", State::Done, "", 500, T0 + ms(500))]);
+    assert_eq!(
+        h.statuses,
+        vec![status("r-7", State::Done, "", 500, T0 + ms(500))]
+    );
     assert!(!d.is_continuous());
     assert_eq!(d.continuous_request(), None);
 }
@@ -254,7 +307,10 @@ fn continuous_again_restarts_under_the_new_request_id() {
     );
     assert_eq!(d.continuous_request(), Some("r-9"));
     let h = d.on_command(cmd("r-9", "seg_a", 3, vec![]), T0 + ms(150));
-    assert_eq!(h.statuses, vec![status("r-9", State::Done, "", 50, T0 + ms(150))]);
+    assert_eq!(
+        h.statuses,
+        vec![status("r-9", State::Done, "", 50, T0 + ms(150))]
+    );
 }
 
 #[test]
@@ -263,6 +319,8 @@ fn continuous_does_not_wait_for_inputs() {
     let mut c = cmd("r-7", "seg_a", 2, vec![]);
     c.timeout_ms = 0;
     let h = d.on_command(c, T0);
-    assert!(matches!(h.action, Action::StartContinuous { ref request_id, .. } if request_id == "r-7"));
+    assert!(
+        matches!(h.action, Action::StartContinuous { ref request_id, .. } if request_id == "r-7")
+    );
     assert_eq!(h.statuses, vec![status("r-7", State::Started, "", 0, T0)]);
 }

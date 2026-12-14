@@ -29,7 +29,13 @@ fn endpoints_are_the_scheduler_nodes_private_names() {
 
 #[test]
 fn scheduler_node_must_be_an_absolute_node_name() {
-    for bad in ["", "/", "pipeline_scheduler", "~/pipeline_scheduler", "/vision/pipeline_scheduler/"] {
+    for bad in [
+        "",
+        "/",
+        "pipeline_scheduler",
+        "~/pipeline_scheduler",
+        "/vision/pipeline_scheduler/",
+    ] {
         assert!(scheduler_topics(bad).is_err(), "{bad:?} must be rejected");
     }
 }

@@ -32,26 +32,45 @@ fn buffer() -> InputBuffer<String> {
     b
 }
 
-fn once(d: &mut Dispatcher, b: &mut InputBuffer<String>, id: &str, now: Duration) -> Pairing<String> {
+fn once(
+    d: &mut Dispatcher,
+    b: &mut InputBuffer<String>,
+    id: &str,
+    now: Duration,
+) -> Pairing<String> {
     let h = d.on_command(cmd(id, ONCE), now);
     assert!(matches!(h.action, Action::RunOnce { .. }), "{:?}", h.action);
     b.on_once(id, 1000, now)
 }
 
-fn continuous(d: &mut Dispatcher, b: &mut InputBuffer<String>, id: &str, now: Duration) -> Vec<Status> {
+fn continuous(
+    d: &mut Dispatcher,
+    b: &mut InputBuffer<String>,
+    id: &str,
+    now: Duration,
+) -> Vec<Status> {
     let mut statuses: Vec<Status> = b
         .cancel_waiting()
         .into_iter()
-        .filter_map(|w: String| d.finish(&w, Outcome::Failed(SWITCHED_TO_CONTINUOUS.to_string()), now))
+        .filter_map(|w: String| {
+            d.finish(&w, Outcome::Failed(SWITCHED_TO_CONTINUOUS.to_string()), now)
+        })
         .collect();
     let h = d.on_command(cmd(id, CONTINUOUS), now);
-    assert!(matches!(h.action, Action::StartContinuous { .. }), "{:?}", h.action);
+    assert!(
+        matches!(h.action, Action::StartContinuous { .. }),
+        "{:?}",
+        h.action
+    );
     statuses.extend(h.statuses);
     statuses
 }
 
 fn brief(statuses: &[Status]) -> Vec<(&str, State, &str)> {
-    statuses.iter().map(|s| (s.request_id.as_str(), s.state, s.detail.as_str())).collect()
+    statuses
+        .iter()
+        .map(|s| (s.request_id.as_str(), s.state, s.detail.as_str()))
+        .collect()
 }
 
 #[test]
@@ -68,7 +87,11 @@ fn cancel_waiting_returns_the_waiting_onces_in_arrival_order_and_forgets_them() 
     assert_eq!(b.cancel_waiting(), vec!["r1".to_string(), "r2".to_string()]);
     assert!(b.waiting().is_empty());
     assert_eq!(b.next_deadline(), None);
-    assert_eq!(b.on_data("in", "r1", "A".to_string(), T0 + ms(2)).unwrap(), vec![], "r1 no longer runs");
+    assert_eq!(
+        b.on_data("in", "r1", "A".to_string(), T0 + ms(2)).unwrap(),
+        vec![],
+        "r1 no longer runs"
+    );
     assert_eq!(b.expire(T0 + ms(5000)), vec![], "and never expires");
 }
 
@@ -109,10 +132,17 @@ fn every_waiting_once_fails_in_arrival_order() {
 fn a_once_that_already_has_its_inputs_is_not_cancelled() {
     let (mut d, mut b) = (Dispatcher::new("seg_a"), buffer());
     b.on_data("in", "r1", "A".to_string(), T0).unwrap();
-    assert!(matches!(once(&mut d, &mut b, "r1", T0 + ms(1)), Pairing::Ready(_)), "the node runs r1");
+    assert!(
+        matches!(once(&mut d, &mut b, "r1", T0 + ms(1)), Pairing::Ready(_)),
+        "the node runs r1"
+    );
     let statuses = continuous(&mut d, &mut b, "r-c", T0 + ms(2));
     assert_eq!(brief(&statuses), vec![("r-c", State::Started, "")]);
-    assert_eq!(d.once_requests(), vec!["r1"], "r1 still ends with the node's own result");
+    assert_eq!(
+        d.once_requests(),
+        vec!["r1"],
+        "r1 still ends with the node's own result"
+    );
 }
 
 #[test]
@@ -125,6 +155,8 @@ fn stop_does_not_cancel_a_waiting_once() {
     assert_eq!(b.waiting(), vec!["r1"], "still waiting");
     let ready = b.on_data("in", "r1", "A".to_string(), T0 + ms(20)).unwrap();
     assert_eq!(ready.len(), 1, "runs when its input arrives");
-    let done = d.finish("r1", Outcome::Done, T0 + ms(30)).expect("r1 still running");
+    let done = d
+        .finish("r1", Outcome::Done, T0 + ms(30))
+        .expect("r1 still running");
     assert_eq!((done.state, done.duration_ms), (State::Done, 30));
 }
