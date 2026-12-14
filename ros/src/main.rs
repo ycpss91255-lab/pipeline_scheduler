@@ -206,6 +206,17 @@ impl State {
             );
         }
         self.started = true;
+        if self.steps > 0 {
+            let command_topic = self.command_pub.topic_name();
+            log_info!(
+                &self.logger,
+                "startup at {now} ms: {} publisher(s) {matched}/{}; {command_topic} subscription(s) in graph {}, matched {}; sending CONTINUOUS",
+                self.status_topic,
+                self.steps,
+                self.node.count_subscriptions(&command_topic).unwrap_or(0),
+                self.command_pub.get_subscription_count().unwrap_or(0)
+            );
+        }
         let actions = self.scheduler.handle(Event::Startup, now);
         self.apply(&actions);
     }
