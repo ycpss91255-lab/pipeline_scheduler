@@ -32,7 +32,7 @@ set -u
 
 iface_lines() {
   local out
-  if ! out=$(ros2 interface show "$PKG/$1" 2>&1); then
+  if ! out=$(timeout --kill-after=5s 20s ros2 interface show "$PKG/$1" 2>&1); then
     echo "__MISSING__"
     return
   fi
