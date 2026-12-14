@@ -1,6 +1,6 @@
 set positional-arguments := true
 
-test: test-comments test-rust test-msgs test-doc test-ci test-base test-ros
+test: test-comments test-rust test-msgs test-doc test-ci test-base test-ros test-image-tag test-image-isolation
 
 lint: _image-devel
     net="ps-lint-$$" && docker network create "$net" >/dev/null && \
@@ -28,6 +28,12 @@ test-base: _image-test
     gd="$(git rev-parse --path-format=absolute --git-common-dir)" && \
     ./script/local/run.sh test -v "$gd:$gd:ro" -e GIT_CONFIG_COUNT=1 \
       -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' -- bash test/base_structure.sh
+
+test-image-tag: _image-test
+    ./script/local/run.sh test -- bash test/image_tag.sh
+
+test-image-isolation:
+    bash test/image_tag_isolation.sh
 
 test-ros *args: _image-test
     net="ps-test-ros-$$" && docker network create "$net" >/dev/null && \
