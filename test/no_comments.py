@@ -7,6 +7,7 @@ import tokenize
 
 SKIP_DIRS = {".git", "target", ".cargo-home", "build", "install", "log", ".ros_ws", ".base", "node_modules"}
 SELFTEST_DIR = os.path.join("test", "fixtures", "no_comments")
+GENERATED = "compose.yaml"
 
 ALLOWED = [
     re.compile(r"^#\s*shellcheck\s"),
@@ -17,7 +18,7 @@ ALLOWED = [
 def allowed(text, line, kind):
     if line == 1 and text.startswith("#!") and not text.startswith("#!["):
         return True
-    if kind == "dockerfile" and re.match(r"^#\s*syntax\s*=", text):
+    if kind == "dockerfile" and re.match(r"^#\s*(syntax\s*=|hadolint\s+ignore=)", text):
         return True
     return any(p.match(text) for p in ALLOWED)
 
@@ -325,6 +326,7 @@ def check_file(path, display):
 
 
 def walk(root, exclude=()):
+    vendored = os.path.join(os.path.realpath(root), ".base") + os.sep
     for dirpath, dirnames, filenames in os.walk(root):
         rel = os.path.relpath(dirpath, root)
         dirnames[:] = sorted(
@@ -333,13 +335,18 @@ def walk(root, exclude=()):
         )
         for name in sorted(filenames):
             path = os.path.join(dirpath, name)
+            if os.path.realpath(path).startswith(vendored):
+                continue
+            rel_path = os.path.normpath(os.path.relpath(path, root))
+            if rel_path in exclude:
+                continue
             if kind_of(path):
-                yield path, os.path.normpath(os.path.relpath(path, root))
+                yield path, rel_path
 
 
 def scan(root):
     found = []
-    for path, rel in walk(root, exclude={SELFTEST_DIR}):
+    for path, rel in walk(root, exclude={SELFTEST_DIR, GENERATED}):
         found += check_file(path, rel)
     for f, ln, snippet in found:
         print(f"{f}:{ln}: {snippet}")
