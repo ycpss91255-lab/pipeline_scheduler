@@ -1,0 +1,61 @@
+# Changelog
+
+## [Unreleased]
+
+### Added
+- 排程器 node 的 runtime 與 runtime-test stage（#45）
+- 範本的 base-version-monitor workflow（#50）
+- 推 `v*` tag 時把 runtime 映像發布到 `ghcr.io/ycpss91255-lab/pipeline_scheduler:<tag>`（amd64、arm64），並建立 GitHub Release；預發布 tag 標為 prerelease（#46）
+
+### Changed
+- 全 repo 套用 `cargo fmt`，`fmt --check` 接進 lint 與 gate（#32）
+- 修掉既有 clippy 警告，`clippy -D warnings` 接進 lint 與 gate（#33）
+- 導入 `.base` subtree 與範本的 Docker／just 結構（#43）
+- CI 改用範本的 main.yaml（build-worker 與 gate）（#44）
+
+### Fixed
+- 整合套件 ros_ports 測試結束時偶發 SIGSEGV（#36）
+- 本機映像 tag 依分支區分，避免多個 worktree 互相覆蓋（#48）
+
+## [v0.2.0-rc1] - 2026-12-14
+
+預發布，測試用，不是正式版。
+
+### Added
+- realtime 步驟：排程器啟動時送 CONTINUOUS、關閉時送 STOP（#15、#16）
+- `select_by` 依請求欄位選分支（#17）
+- 分支匯合時傳遞 SKIPPED（#27）
+- `StepCommand.skipped_inputs`，`pipeline_scheduler_msgs` 升為 0.2.0（#24）
+
+### Changed
+- output 不在選到的分支時拒絕 Run（#26）
+- 整合套件不等被略過的輸入（#25）
+
+### Fixed
+- 排程器收到 SIGINT 後，就緒檔偶爾沒有刪除（#19）
+- test-ros 與其他 ROS 容器互相干擾（#22）
+
+### Compatibility
+- StepCommand 多了一個欄位，排程器與所有步驟 node 必須使用同一版的 `pipeline_scheduler_msgs`，不能混用 0.1.x 與 0.2.0。
+
+## [v0.1.2] - 2026-12-09
+
+### Added
+- `StepNode` 公開已讀到的排程器設定值（`scheduler_node`、`wiring_enabled`、`input_buffer`）
+
+## [v0.1.1] - 2026-12-09
+
+### Added
+- `StepRequest::done_with`
+- DONE 的 detail 保留在動作紀錄中
+
+### Fixed
+- serde 改用沒有被 yank 的版本
+
+## [v0.1.0] - 2026-12-09
+
+### Added
+- 排程器契約
+- `pipeline_scheduler_msgs`
+- 整合套件 `pipeline_scheduler_step`
+- 排程器 node

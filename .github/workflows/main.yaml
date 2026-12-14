@@ -3,6 +3,7 @@ name: Main CI
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   merge_group:
 
@@ -28,6 +29,32 @@ jobs:
       platforms: linux/amd64,linux/arm64
       build_args: |
         BASE_IMAGE=ros:humble-ros-base
+
+  publish:
+    needs: call-docker-build
+    if: startsWith(github.ref, 'refs/tags/v')
+    concurrency:
+      group: publish-${{ github.ref }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    uses: ycpss91255-lab/base/.github/workflows/publish-worker.yaml@v0.43.0-rc9
+    with:
+      image_name: pipeline_scheduler
+      target: runtime
+      platforms: linux/amd64,linux/arm64
+      build_args: |
+        BASE_IMAGE=ros:humble-ros-base
+
+  call-release:
+    needs: call-docker-build
+    if: startsWith(github.ref, 'refs/tags/')
+    permissions:
+      contents: write
+    uses: ycpss91255-lab/base/.github/workflows/release-worker.yaml@v0.43.0-rc9
+    with:
+      archive_name_prefix: pipeline_scheduler
 
   gate:
     name: gate
