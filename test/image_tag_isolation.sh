@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
-SENTINEL_SRC=${IMAGE_TAG_SENTINEL:-ghcr.io/ycpss91255-lab/ros_node-rs:main-rust-base}
 A=ps-iso-a-$$
 B=ps-iso-b-$$
 
@@ -19,13 +18,13 @@ fi
 cleanup() { docker image rm "$img_a" "$img_b" >/dev/null 2>&1; }
 trap cleanup EXIT
 
-if ! docker image tag "$SENTINEL_SRC" "$img_a"; then
-  echo "FAIL: cannot tag sentinel image $SENTINEL_SRC as ${img_a##*:}"
+if ! printf 'FROM scratch\nLABEL ps.iso=%s\n' "$A" | docker build -q -t "$img_a" - >/dev/null; then
+  echo "FAIL: cannot build sentinel image ${img_a##*:}"
   exit 1
 fi
 want=$(docker image inspect -f '{{.Id}}' "$img_a")
 
-if ! IMAGE_TAG_SUFFIX="$B" just _image-test; then
+if ! env -u GITHUB_ACTIONS IMAGE_TAG_SUFFIX="$B" just _image-test; then
   echo "FAIL: building the test image for worktree B failed"
   exit 1
 fi
@@ -46,7 +45,7 @@ else
   fails=$((fails + 1))
 fi
 
-if IMAGE_TAG_SUFFIX="$B" ./script/local/run.sh test -- true >/dev/null 2>&1; then
+if env -u GITHUB_ACTIONS IMAGE_TAG_SUFFIX="$B" ./script/local/run.sh test -- true >/dev/null 2>&1; then
   echo "ok:   run.sh runs worktree B image"
 else
   echo "FAIL: run.sh cannot run worktree B image"
