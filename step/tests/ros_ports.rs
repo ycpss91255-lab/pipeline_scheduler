@@ -1,6 +1,9 @@
 use pipeline_scheduler_step::ros::StepNode;
-use rclrs::{Context, CreateBasicExecutor, Executor, InitOptions, Node, QOS_PROFILE_DEFAULT};
+use rclrs::{
+    Context, CreateBasicExecutor, Executor, InitOptions, IntoNodeOptions, Node, QOS_PROFILE_DEFAULT,
+};
 use ros_env::std_msgs::msg::String as StringMsg;
+use std::sync::OnceLock;
 
 const PARAMS: [&str; 4] = [
     "scheduler.step:=seg_a",
@@ -9,15 +12,19 @@ const PARAMS: [&str; 4] = [
     "scheduler.input_buffer:=8",
 ];
 
+fn shared_context() -> &'static Context {
+    static CONTEXT: OnceLock<Context> = OnceLock::new();
+    CONTEXT.get_or_init(|| Context::new(["ros_ports".to_string()], InitOptions::new()).expect("context"))
+}
+
 fn node_with(name: &str, params: &[&str]) -> (Executor, Node) {
-    let mut args = vec!["ros_ports".to_string(), "--ros-args".to_string()];
+    let mut args = vec!["--ros-args".to_string()];
     for p in params {
         args.push("-p".to_string());
         args.push(p.to_string());
     }
-    let context = Context::new(args, InitOptions::new()).expect("context");
-    let executor = context.create_basic_executor();
-    let node = executor.create_node(name).expect("node");
+    let executor = shared_context().create_basic_executor();
+    let node = executor.create_node(name.arguments(args)).expect("node");
     (executor, node)
 }
 
@@ -142,4 +149,26 @@ fn port_names_stay_unique_across_input_kinds() {
         .err()
         .expect("latest input 'prompt' after output 'prompt' must be rejected");
     assert!(err.to_string().contains("prompt"), "error names the port: {err}");
+}
+
+#[test]
+fn nodes_built_on_many_threads_at_once_do_not_crash_the_process() {
+    let workers: Vec<_> = (0..16)
+        .map(|t| {
+            std::thread::spawn(move || {
+                for i in 0..60 {
+                    let (_ex, node) = node(&format!("concurrent_{t}_{i}"));
+                    let step = StepNode::new(&node).expect("StepNode");
+                    step.input::<StringMsg, _>("in", "/t/h/in", QOS_PROFILE_DEFAULT, |_m: StringMsg| {})
+                        .expect("input 'in'");
+                    let _out = step
+                        .output::<StringMsg>("out", "/t/h/out", QOS_PROFILE_DEFAULT)
+                        .expect("output 'out'");
+                }
+            })
+        })
+        .collect();
+    for worker in workers {
+        worker.join().expect("worker thread");
+    }
 }

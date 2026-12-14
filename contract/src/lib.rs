@@ -24,6 +24,16 @@ pub enum ParseError {
     ZeroTimeout(&'static str),
     #[error("port {0:?} is declared as both an input and an output")]
     SharedPortName(String),
+    #[error("[pipeline].select_by is set but [pipeline].default_branch is missing")]
+    MissingDefaultBranch,
+    #[error("[pipeline].default_branch {0:?} is not the branch of any step")]
+    UnknownDefaultBranch(String),
+    #[error("{0} requires [pipeline].select_by")]
+    WithoutSelectBy(String),
+    #[error("realtime step {0:?} must not have a branch")]
+    RealtimeBranch(String),
+    #[error("step {step:?} of branch {branch:?} depends on step {dependency:?} of another branch {dependency_branch:?}")]
+    CrossBranch { step: String, branch: String, dependency: String, dependency_branch: String },
 }
 
 pub(crate) fn non_empty(value: &str, what: &'static str) -> Result<(), ParseError> {

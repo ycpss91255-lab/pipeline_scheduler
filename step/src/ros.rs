@@ -393,6 +393,7 @@ impl Shared {
     fn on_command(self: &Arc<Self>, msg: StepCommand) {
         let cmd = Command::from(msg);
         let timeout_ms = cmd.timeout_ms;
+        let skipped = cmd.skipped_inputs.clone();
         let now = self.now();
         let switching = cmd.step == self.step && Mode::from_msg(cmd.mode) == Some(Mode::Continuous);
         let (previous, handled) = {
@@ -420,7 +421,7 @@ impl Shared {
         }
         match handled.action {
             Action::RunOnce { request_id, params } => {
-                let pairing = self.kept.lock().unwrap().on_once(request_id, params, timeout_ms, now);
+                let pairing = self.kept.lock().unwrap().on_once(request_id, params, &skipped, timeout_ms, now);
                 match pairing {
                     OnceStart::Run(ready, params) => self.run_once(ready, params),
                     OnceStart::Fail(missing) => self.fail_missing(missing),
@@ -554,8 +555,8 @@ enum OnceStart {
 }
 
 impl Kept {
-    fn on_once(&mut self, request_id: String, params: Params, timeout_ms: u32, now: Duration) -> OnceStart {
-        match self.buffer.on_once(&request_id, timeout_ms, now) {
+    fn on_once(&mut self, request_id: String, params: Params, skipped: &[String], timeout_ms: u32, now: Duration) -> OnceStart {
+        match self.buffer.on_once_skipping(&request_id, skipped, timeout_ms, now) {
             Pairing::Ready(ready) => OnceStart::Run(ready, params),
             Pairing::Missing(m) => OnceStart::Fail(m),
             Pairing::Waiting => {
@@ -617,6 +618,7 @@ impl From<StepCommand> for Command {
             mode: msg.mode,
             params: msg.params.into_iter().map(|KeyValue { key, value }| (key, value)).collect(),
             timeout_ms: msg.timeout_ms,
+            skipped_inputs: msg.skipped_inputs,
         }
     }
 }

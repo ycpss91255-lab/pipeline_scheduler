@@ -18,6 +18,7 @@ pub fn check_request_params(
         .iter()
         .filter(|m| used.contains(m.name.as_str()))
         .flat_map(|m| m.request_params.iter().map(String::as_str))
+        .chain(config.select_by.as_deref())
         .collect();
     let errs: Vec<_> = keys
         .iter()

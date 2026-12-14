@@ -7,3 +7,4 @@ string step
 uint8 mode
 diagnostic_msgs/KeyValue[] params
 uint32 timeout_ms
+string[] skipped_inputs

@@ -83,6 +83,12 @@ else
   fail "scheduler integration (test/scheduler_e2e.sh)"
 fi
 
+if bash test/scheduler_realtime.sh; then
+  pass "scheduler realtime steps (test/scheduler_realtime.sh)"
+else
+  fail "scheduler realtime steps (test/scheduler_realtime.sh)"
+fi
+
 if (( fails > 0 )); then
   echo "ros_rust: $fails check(s) failed"
   exit 1

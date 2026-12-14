@@ -52,7 +52,10 @@ class Fake(Node):
         for name in ('seg_a', 'seg_b', 'plain', 'rewired'):
             self.data_pubs[name] = self.create_publisher(
                 String, f'/e2e/{name}/in', DATA_QOS)
-        for name in ('seg_a', 'seg_b', 'plain'):
+        for port in ('a', 'b'):
+            self.data_pubs[f'seg_j_{port}'] = self.create_publisher(
+                String, f'/e2e/seg_j/{port}', DATA_QOS)
+        for name in ('seg_a', 'seg_b', 'seg_j', 'plain'):
             self.outputs[name] = []
             self.create_subscription(
                 String, f'/e2e/{name}/out',
@@ -75,10 +78,12 @@ class Fake(Node):
         return [i.node_name for i in self.get_subscriptions_info_by_topic(topic)
                 if i.node_name != 'pipeline_scheduler']
 
-    def command(self, request_id, step, mode, params=(), timeout_ms=5000):
+    def command(self, request_id, step, mode, params=(), timeout_ms=5000,
+                skipped_inputs=()):
         msg = StepCommand(request_id=request_id, step=step, mode=mode,
                           params=[KeyValue(key=k, value=v) for k, v in params],
-                          timeout_ms=timeout_ms)
+                          timeout_ms=timeout_ms,
+                          skipped_inputs=list(skipped_inputs))
         self.cmd_pub.publish(msg)
 
     def status_of(self, request_id):
@@ -118,10 +123,10 @@ def main():
     rclpy.init()
     f = Fake()
 
-    nodes = ['idle_step_node', 'step_node', 'step_node_off']
+    nodes = ['idle_step_node', 'join_step_node', 'step_node', 'step_node_off']
     if not f.wait(lambda: sorted(f.subs(f'{SCHED}/step_command')) == nodes
                   and sorted(f.subs(f'{SCHED}/wiring')) == nodes
-                  and f.count_publishers(f'{SCHED}/step_status') >= 3, 30):
+                  and f.count_publishers(f'{SCHED}/step_status') >= 4, 30):
         fail('step nodes subscribe <scheduler.node>/step_command and /wiring, publish /step_status',
              f'step_command subs={f.subs(SCHED + "/step_command")} wiring subs={f.subs(SCHED + "/wiring")} '
              f'step_status pubs={f.count_publishers(SCHED + "/step_status")}')
@@ -130,7 +135,9 @@ def main():
     ok('step nodes subscribe <scheduler.node>/step_command and /wiring, publish /step_status')
     check_qos(f)
     f.wait(lambda: f.data_pubs['seg_a'].get_subscription_count() >= 1
-           and f.data_pubs['plain'].get_subscription_count() >= 1, 10)
+           and f.data_pubs['plain'].get_subscription_count() >= 1
+           and f.data_pubs['seg_j_a'].get_subscription_count() >= 1
+           and f.data_pubs['seg_j_b'].get_subscription_count() >= 1, 10)
 
     name = 'ONCE, input never arrives -> STARTED, FAILED after timeout_ms naming the port'
     f.send('seg_a', 'r-other|X')
@@ -220,6 +227,23 @@ def main():
         ok(name)
     else:
         fail(name, fmt(got))
+
+    name = ('ONCE with skipped_inputs -> does not wait for the skipped port, '
+            'input() of it is None, names that are not ports are ignored')
+    f.send('seg_j_a', 'r-j1|A1')
+    f.spin_for(1.0)
+    f.command('r-j1', 'seg_j', StepCommand.ONCE, timeout_ms=3000,
+              skipped_inputs=['b', 'nope'])
+    f.spin_for(1.0)
+    early = [STATE.get(s.state) for s in f.status_of('r-j1')]
+    f.wait(lambda: len(f.status_of('r-j1')) >= 2, 10)
+    f.spin_for(0.3)
+    got = f.status_of('r-j1')
+    if early == ['STARTED', 'DONE'] and [STATE.get(s.state) for s in got] == ['STARTED', 'DONE'] \
+            and got[1].step == 'seg_j' and f.outputs['seg_j'] == ['a=A1 b=none']:
+        ok(name)
+    else:
+        fail(name, f'after 1s={early} {fmt(got)} outputs={f.outputs["seg_j"]}')
 
     name = 'ONCE for an unknown step -> no StepStatus'
     f.command('r-wrong', 'seg_x', StepCommand.ONCE)

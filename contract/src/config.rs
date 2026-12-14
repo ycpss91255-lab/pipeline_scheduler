@@ -34,6 +34,7 @@ pub struct Step {
     pub mode: Mode,
     pub after: Vec<String>,
     pub timeout_ms: Option<u32>,
+    pub branch: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,6 +63,8 @@ pub struct PipelineConfig {
     pub name: String,
     pub mode: Mode,
     pub timeout_ms: u32,
+    pub select_by: Option<String>,
+    pub default_branch: Option<String>,
     pub module_paths: Vec<String>,
     pub steps: Vec<Step>,
     pub inputs: Vec<Input>,
@@ -90,6 +93,8 @@ struct RawPipeline {
     name: String,
     mode: Mode,
     timeout_ms: u32,
+    select_by: Option<String>,
+    default_branch: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -118,6 +123,7 @@ struct RawStep {
     #[serde(default)]
     after: Vec<String>,
     timeout_ms: Option<u32>,
+    branch: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -142,8 +148,14 @@ impl PipelineConfig {
         if raw.pipeline.timeout_ms == 0 {
             return Err(ParseError::ZeroTimeout("[pipeline].timeout_ms"));
         }
+        if let Some(key) = &raw.pipeline.select_by {
+            non_empty(key, "[pipeline].select_by")?;
+        }
+        if let Some(branch) = &raw.pipeline.default_branch {
+            non_empty(branch, "[pipeline].default_branch")?;
+        }
         let mode = raw.pipeline.mode;
-        let steps = raw
+        let steps: Vec<Step> = raw
             .step
             .into_iter()
             .map(|s| {
@@ -152,16 +164,20 @@ impl PipelineConfig {
                 if s.timeout_ms == Some(0) {
                     return Err(ParseError::ZeroTimeout("[[step]].timeout_ms"));
                 }
+                if let Some(branch) = &s.branch {
+                    non_empty(branch, "[[step]].branch")?;
+                }
                 Ok(Step {
                     name: s.name,
                     module: s.module,
                     mode: s.mode.unwrap_or(mode),
                     after: s.after,
                     timeout_ms: s.timeout_ms,
+                    branch: s.branch,
                 })
             })
             .collect::<Result<_, ParseError>>()?;
-        let wires = raw
+        let wires: Vec<Wire> = raw
             .wire
             .into_iter()
             .map(|w| {
@@ -201,10 +217,13 @@ impl PipelineConfig {
                 })
             })
             .collect::<Result<_, ParseError>>()?;
+        check_branches(&raw.pipeline, &steps, &wires)?;
         Ok(Self {
             name: raw.pipeline.name,
             mode,
             timeout_ms: raw.pipeline.timeout_ms,
+            select_by: raw.pipeline.select_by,
+            default_branch: raw.pipeline.default_branch,
             module_paths: raw.modules.map(|m| m.paths).unwrap_or_default(),
             steps,
             inputs,
@@ -212,4 +231,43 @@ impl PipelineConfig {
             outputs,
         })
     }
+}
+
+fn check_branches(pipeline: &RawPipeline, steps: &[Step], wires: &[Wire]) -> Result<(), ParseError> {
+    if let Some(s) = steps.iter().find(|s| s.branch.is_some() && s.mode == Mode::Realtime) {
+        return Err(ParseError::RealtimeBranch(s.name.clone()));
+    }
+    if pipeline.select_by.is_none() {
+        if pipeline.default_branch.is_some() {
+            return Err(ParseError::WithoutSelectBy("[pipeline].default_branch".into()));
+        }
+        if let Some(s) = steps.iter().find(|s| s.branch.is_some()) {
+            return Err(ParseError::WithoutSelectBy(format!("branch of step {:?}", s.name)));
+        }
+        return Ok(());
+    }
+    let Some(default) = &pipeline.default_branch else {
+        return Err(ParseError::MissingDefaultBranch);
+    };
+    if !steps.iter().any(|s| s.branch.as_ref() == Some(default)) {
+        return Err(ParseError::UnknownDefaultBranch(default.clone()));
+    }
+    let branch_of = |name: &str| steps.iter().find(|s| s.name == name).and_then(|s| s.branch.as_deref());
+    let deps = wires
+        .iter()
+        .map(|w| (w.to.step.as_str(), w.from.step.as_str()))
+        .chain(steps.iter().flat_map(|s| s.after.iter().map(|a| (s.name.as_str(), a.as_str()))));
+    for (step, dependency) in deps {
+        if let (Some(a), Some(b)) = (branch_of(step), branch_of(dependency)) {
+            if a != b {
+                return Err(ParseError::CrossBranch {
+                    step: step.into(),
+                    branch: a.into(),
+                    dependency: dependency.into(),
+                    dependency_branch: b.into(),
+                });
+            }
+        }
+    }
+    Ok(())
 }

@@ -1,0 +1,24 @@
+/rte/fake_rt:
+  ros__parameters:
+    scheduler:
+      step: rt
+      node: /rte/pipeline_scheduler
+      wiring:
+        enabled: true
+      input_buffer: 8
+    topics:
+      output:
+        out: /rte_unwired/rt/out
+/rte/fake_a:
+  ros__parameters:
+    scheduler:
+      step: a
+      node: /rte/pipeline_scheduler
+      wiring:
+        enabled: true
+      input_buffer: 8
+    topics:
+      input:
+        in: /rte_unwired/a/in
+      output:
+        out: /rte_unwired/a/out
