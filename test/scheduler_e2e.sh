@@ -70,19 +70,34 @@ cat >"$OUT/scheduler.yaml" <<EOF
     scheduler:
       tick_ms: 50
 EOF
-start scheduler "$BIN/pipeline_scheduler" --ros-args -r __ns:=/e2e --params-file "$OUT/scheduler.yaml" \
-  --log-level "e2e.pipeline_scheduler:=${SCHED_LOG_LEVEL:-info}"
-end=$((SECONDS + 30))
-until [[ -f $READY ]] || ((SECONDS >= end)); do sleep 0.2; done
-if [[ -f $READY ]]; then
-  pass "scheduler ready (/e2e/pipeline_scheduler)"
-else
-  fail "scheduler not ready within 30 s"; show_logs
-  finish
-fi
+start_scheduler() {
+  rm -f "$READY"
+  start scheduler "$BIN/pipeline_scheduler" --ros-args -r __ns:=/e2e --params-file "$OUT/scheduler.yaml" \
+    --log-level "e2e.pipeline_scheduler:=${SCHED_LOG_LEVEL:-info}"
+  end=$((SECONDS + 30))
+  until [[ -f $READY ]] || ((SECONDS >= end)); do sleep 0.2; done
+  if [[ -f $READY ]]; then
+    pass "scheduler ready (/e2e/pipeline_scheduler)"
+  else
+    fail "scheduler not ready within 30 s"; show_logs
+    finish
+  fi
+}
+
+restart_scheduler() {
+  local pid=${pids[-1]}
+  if ! kill -TERM "$pid" || ! wait "$pid"; then
+    fail "scheduler did not exit cleanly on SIGTERM"; show_logs
+    finish
+  fi
+  unset 'pids[-1]'
+  start_scheduler
+}
 
 start fake_a "$BIN/fake_a" --ros-args -r __ns:=/e2e --params-file "$FIX/config/fakes.param.yaml"
 start fake_b "$BIN/fake_b" --ros-args -r __ns:=/e2e --params-file "$FIX/config/fakes.param.yaml"
+
+start_scheduler
 
 if timeout --kill-after=5s 90s python3 "$FIX/driver.py" "$OUT/request_id" "$OUT/request_id_detail"; then
   pass "driver checks (Run, action_log topic, data on announced topics, D44)"
@@ -138,5 +153,15 @@ if grep -qxF "fake_b: $rid params=level=3 in=a(hello;level=3) out=b(a(hello;leve
 else
   fail "fake_b did not process a's output for $rid"; tail -5 "$OUT/fake_b.log"
 fi
+
+for phase in before after; do
+  restart_scheduler
+  if timeout --kill-after=5s 30s python3 -B "$FIX/driver_restart.py" "$phase" "$OUT/old_id"; then
+    pass "delayed output $phase scheduler restart"
+  else
+    fail "delayed output $phase scheduler restart"; show_logs
+    break
+  fi
+done
 
 finish

@@ -1,7 +1,7 @@
 mod common;
 
 use common::*;
-use pipeline_scheduler_core::{Outcome, StepState};
+use pipeline_scheduler_core::{Outcome, Scheduler, StepState};
 
 #[test]
 fn interleaved_requests_do_not_interfere() {
@@ -92,4 +92,16 @@ fn commands_and_logs_carry_the_created_id() {
     assert_eq!(h.commands(&id), vec!["a", "b"]);
     assert_eq!(h.log(&id).len(), 4);
     assert_eq!(h.finished(&id), vec![Outcome::Completed]);
+}
+
+#[test]
+fn request_ids_are_unique_within_and_across_sessions() {
+    let mut seen = std::collections::BTreeSet::new();
+    for session in ["first", "second"] {
+        let mut s = Scheduler::new(vec![chain_pipeline()], session).expect("valid pipeline");
+        for t in 0..2 {
+            let id = accepted_id(&s.handle(run(&[], 0), t));
+            assert!(seen.insert(id.clone()), "session {session} reused {id}");
+        }
+    }
 }

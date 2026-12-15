@@ -94,6 +94,18 @@ else
   fail "1.2 StepCommand table has no \`skipped_inputs\` | \`string[]\` row"
 fi
 
+run_contract=$(section_text '^### 1\.1')
+if grep -qE 'request_id.*生命週期.*重啟.*唯一' <<<"$run_contract"; then
+  pass "Run request_id is unique throughout the scheduler lifetime and across restarts"
+else
+  fail "1.1 must guarantee request_id uniqueness throughout the scheduler lifetime and across restarts"
+fi
+if grep -qE 'step *不得假設.*格式' <<<"$run_contract"; then
+  pass "steps must not assume a request_id format"
+else
+  fail "1.1 must forbid steps from assuming a request_id format"
+fi
+
 retry_rule=$(section_text '^### 1\.2')
 if grep -q 'CONTINUOUS' <<<"$retry_rule" &&
    grep -qE '(任何|任一|任意).*(狀態|StepStatus).*停止.*重送|停止.*重送.*(任何|任一|任意).*(狀態|StepStatus)' <<<"$retry_rule" &&
