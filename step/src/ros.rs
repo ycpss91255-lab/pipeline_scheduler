@@ -13,7 +13,7 @@ use ros_env::builtin_interfaces::msg::Time;
 use ros_env::diagnostic_msgs::msg::KeyValue;
 use ros_env::pipeline_scheduler_msgs::msg::{StepCommand, StepStatus, Wiring, WiringEntry};
 
-use crate::command::{Action, Command, Dispatcher, Mode, Outcome, SWITCHED_TO_CONTINUOUS};
+use crate::command::{Action, Command, Dispatcher, Outcome, SWITCHED_TO_CONTINUOUS};
 use crate::inputs::{InputBuffer, InputKind, Missing, Pairing, Ready};
 use crate::params::{
     scheduler_topics, PARAM_INPUT_BUFFER, PARAM_SCHEDULER_NODE, PARAM_STEP, PARAM_WIRING_ENABLED,
@@ -433,11 +433,11 @@ impl Shared {
         let timeout_ms = cmd.timeout_ms;
         let skipped = cmd.skipped_inputs.clone();
         let now = self.now();
-        let switching = cmd.step == self.step && Mode::from_msg(cmd.mode) == Some(Mode::Continuous);
         let (previous, handled) = {
             let mut d = self.dispatcher.lock().unwrap();
             let previous = d.continuous_request().map(str::to_string);
-            if switching {
+            let handled = d.on_command(cmd, now);
+            if matches!(handled.action, Action::StartContinuous { .. }) {
                 let cancelled = self.kept.lock().unwrap().cancel_waiting();
                 for id in cancelled {
                     let failed = Outcome::Failed(SWITCHED_TO_CONTINUOUS.to_string());
@@ -446,7 +446,7 @@ impl Shared {
                     }
                 }
             }
-            (previous, d.on_command(cmd, now))
+            (previous, handled)
         };
         let hooks = self.continuous.lock().unwrap().clone();
         if let (Action::StartContinuous { .. } | Action::Stop, Some(old)) =

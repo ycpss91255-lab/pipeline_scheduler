@@ -97,6 +97,9 @@ impl Dispatcher {
                 };
                 handled(action, vec![started])
             }
+            Mode::Continuous if self.continuous_request() == Some(cmd.request_id.as_str()) => {
+                handled(Action::Ignore, vec![])
+            }
             Mode::Continuous => {
                 let mut statuses: Vec<Status> = self
                     .continuous
