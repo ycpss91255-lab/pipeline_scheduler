@@ -64,16 +64,37 @@ def main(out_dir):
     commands = []
     node.create_subscription(StepCommand, f"{SCHED}/step_command", commands.append, qos(10))
 
+    late_rt = os.getenv("LATE_RT") == "1"
+
     def fakes_up():
         names = [n for n, _ in node.get_node_names_and_namespaces()]
-        return "fake_rt" in names and "fake_a" in names
+        return "fake_a" in names and (late_rt or "fake_rt" in names)
 
     if not spin_until(node, fakes_up, 30):
-        fail("fake_rt / fake_a not up within 30 s")
+        fail("expected fake nodes not up within 30 s")
         return 1
     spin_until(node, lambda: False, 1)
     with open(os.path.join(out_dir, "driver_ready"), "w", encoding="utf-8") as f:
         f.write("1\n")
+
+    if late_rt:
+        def continuous_count():
+            return sum(c.step == "rt" and c.mode == StepCommand.CONTINUOUS and c.request_id == CONT for c in commands)
+
+        if not spin_until(node, continuous_count, 15):
+            fail("no initial CONTINUOUS for rt")
+            return 1
+        with open(os.path.join(out_dir, "first_continuous"), "w", encoding="utf-8") as f:
+            f.write(CONT)
+
+        if not spin_until(node, lambda: any(m.request_id == CONT and m.state == STARTED for m in log), 10):
+            fail(f"no STARTED for {CONT} within 10 s (CONTINUOUS seen: {continuous_count()})")
+            return 1
+        count = continuous_count()
+        if count < 2:
+            fail(f"expected a resend for {CONT}, saw {count} command(s)")
+        if spin_until(node, lambda: continuous_count() > count, 3):
+            fail(f"CONTINUOUS for {CONT} repeated after STARTED")
 
     if spin_until(node, lambda: len(rt_seen) >= 3, 15):
         ok(f"realtime step publishes on its announced topic {RT_OUT} without any Run ({rt_seen[:3]} ...)")

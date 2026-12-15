@@ -66,14 +66,19 @@ if ! cargo build --manifest-path "$FIX/Cargo.toml" --target-dir "$WS/target" >"$
 fi
 pass "scheduler node and fake module nodes build"
 
-start fake_rt "$BIN/fake_rt" --ros-args -r __ns:=/rte --params-file "$FIX/config/fakes_rt.param.yaml"
+start_rt() {
+  start fake_rt "$BIN/fake_rt" --ros-args -r __ns:=/rte --params-file "$FIX/config/fakes_rt.param.yaml"
+}
+if [[ ${LATE_RT:-0} != 1 ]]; then
+  start_rt
+fi
 start fake_a "$BIN/fake_a" --ros-args -r __ns:=/rte --params-file "$FIX/config/fakes_rt.param.yaml"
 
 timeout --kill-after=5s 120s python3 "$FIX/driver_rt.py" "$OUT" >"$OUT/driver.log" 2>&1 &
 driver=$!
 pids+=("$driver")
 if ! wait_for 40 test -f "$OUT/driver_ready"; then
-  fail "driver did not see fake_rt and fake_a within 40 s"; show_logs
+  fail "driver did not see expected fake nodes within 40 s"; show_logs
   finish
 fi
 
@@ -98,10 +103,20 @@ else
   finish
 fi
 
+if [[ ${LATE_RT:-0} == 1 ]]; then
+  if ! wait_for 12 test -f "$OUT/first_continuous"; then
+    fail "driver did not observe CONTINUOUS before fake_rt startup"; show_logs
+    finish
+  fi
+  pass "driver received CONTINUOUS continuous-rt before fake_rt subscribed"
+  start_rt
+fi
+
 if wait_for 20 grep -qxF "fake_rt: continuous continuous-rt" "$OUT/fake_rt.log"; then
   pass "realtime step rt got CONTINUOUS (request_id continuous-rt) after startup"
 else
   fail "fake_rt did not get CONTINUOUS continuous-rt within 20 s"; show_logs
+  finish
 fi
 
 wait_for 60 test -f "$OUT/request_id"
