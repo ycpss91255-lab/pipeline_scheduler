@@ -94,14 +94,20 @@ else
   fail "1.2 StepCommand table has no \`skipped_inputs\` | \`string[]\` row"
 fi
 
-retry_rule=$(grep '重送' "$DOC")
+retry_rule=$(section_text '^### 1\.2')
 if grep -q 'CONTINUOUS' <<<"$retry_rule" &&
-   grep -q 'STARTED' <<<"$retry_rule" &&
+   grep -qE '(任何|任一|任意).*(狀態|StepStatus).*停止.*重送|停止.*重送.*(任何|任一|任意).*(狀態|StepStatus)' <<<"$retry_rule" &&
    grep -qE '每隔? *(1 *秒|1000 *ms)' <<<"$retry_rule" &&
    grep -qE '(沿用|同一|相同).*request_id|request_id.*(不變|相同)' <<<"$retry_rule"; then
-  pass "CONTINUOUS retries every second with the same request_id until STARTED"
+  pass "CONTINUOUS retries every second with the same request_id until any matching status"
 else
-  fail "contract must specify CONTINUOUS retries every second with the same request_id until STARTED"
+  fail "contract must specify CONTINUOUS retries every second with the same request_id until any matching status"
+fi
+
+if grep -qE '每.*10 *次.*警告|警告.*每.*10 *次' <<<"$retry_rule"; then
+  pass "CONTINUOUS warns every ten retries"
+else
+  fail "contract must specify a warning every ten CONTINUOUS retries"
 fi
 
 ch5=$(section_text '^## 5\.'; section_text '^### 5\.1'; section_text '^### 5\.2'; section_text '^### 5\.3')

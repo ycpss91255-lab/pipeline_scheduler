@@ -144,6 +144,71 @@ fn continuous_retries_add_no_logs_and_started_reports_each_steps_resends() {
 }
 
 #[test]
+fn continuous_retries_stop_on_any_matching_status_without_started() {
+    for state in [
+        StepState::Done,
+        StepState::Failed,
+        StepState::Timeout,
+        StepState::Skipped,
+    ] {
+        let mut s = scheduler(rt_pipeline());
+        s.handle(Event::Startup, 0);
+        s.handle(status("continuous-imu", "cam", state), 500);
+        assert_eq!(steps_of(&s.handle(Event::Tick, 1000)), ["cam", "imu"]);
+        s.handle(status("continuous-cam", "cam", state), 1100);
+        assert_eq!(
+            s.handle(Event::Tick, 2000),
+            vec![lifecycle("imu", Mode::Continuous)],
+            "{state:?}"
+        );
+    }
+}
+
+#[test]
+fn continuous_failed_without_started_clears_retry_deadline() {
+    let mut s = scheduler(rt_pipeline());
+    s.handle(Event::Startup, 0);
+    s.handle(status("continuous-imu", "imu", StepState::Started), 5);
+    assert_eq!(s.next_deadline(), Some(1000));
+    s.handle(status("continuous-cam", "cam", StepState::Failed), 10);
+    assert_eq!(s.next_deadline(), None);
+}
+
+#[test]
+fn continuous_first_status_without_started_logs_resends_and_module_detail() {
+    let mut s = scheduler(rt_pipeline());
+    s.handle(Event::Startup, 0);
+    s.handle(Event::Tick, 1000);
+    for (step, state, detail, expected) in [
+        ("cam", StepState::Done, "", "resends=1"),
+        ("imu", StepState::Failed, "offline", "resends=1; offline"),
+    ] {
+        let id = format!("continuous-{step}");
+        let out = s.handle(module_status(&id, step, state, detail), 1100);
+        let record = rec_detail(&id, step, state, 1100, expected);
+        assert_eq!(out, vec![Action::Log(record)]);
+    }
+}
+
+#[test]
+fn continuous_warns_every_ten_resends_and_keeps_retrying_without_logging() {
+    let mut s = scheduler(rt_pipeline());
+    s.handle(Event::Startup, 0);
+    s.handle(status("continuous-imu", "imu", StepState::Started), 5);
+    for n in 1..=21 {
+        let out = s.handle(Event::Tick, n * 1000);
+        let mut expected = vec![lifecycle("cam", Mode::Continuous)];
+        if matches!(n, 10 | 20) {
+            expected.push(Action::WarnContinuousRetry {
+                step: "cam".into(),
+                resends: n,
+            });
+        }
+        assert_eq!(out, expected, "resend {n}");
+    }
+}
+
+#[test]
 fn shutdown_stops_each_continuous_step_with_the_same_request_id() {
     let mut s = scheduler(rt_pipeline());
     s.handle(Event::Startup, 0);
