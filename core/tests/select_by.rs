@@ -28,7 +28,7 @@ fn run_with(params: &[(&str, &str)]) -> Harness {
 }
 
 fn states_of(h: &Harness, step: &str) -> Vec<StepState> {
-    h.log("r1")
+    h.log("s-r1")
         .iter()
         .filter(|r| r.step == step)
         .map(|r| r.state)
@@ -41,7 +41,7 @@ fn steps_without_branch_always_run() {
         let h = run_with(&[("target", target)]);
         for step in ["src", "post"] {
             assert_eq!(
-                h.command_count("r1", step),
+                h.command_count("s-r1", step),
                 1,
                 "{step} runs when target={target}"
             );
@@ -51,7 +51,7 @@ fn steps_without_branch_always_run() {
             );
         }
         assert_eq!(
-            h.finished("r1"),
+            h.finished("s-r1"),
             vec![Outcome::Completed],
             "target={target}"
         );
@@ -61,27 +61,27 @@ fn steps_without_branch_always_run() {
 #[test]
 fn matching_branch_runs_and_other_branch_is_skipped() {
     let h = run_with(&[("target", "point")]);
-    assert_eq!(h.commands("r1"), vec!["src", "seg_point", "post"]);
+    assert_eq!(h.commands("s-r1"), vec!["src", "seg_point", "post"]);
     assert_eq!(states_of(&h, "seg_box"), vec![StepState::Skipped]);
     assert!(states_of(&h, "seg_point").contains(&StepState::Done));
-    assert_eq!(h.finished("r1"), vec![Outcome::Completed]);
+    assert_eq!(h.finished("s-r1"), vec![Outcome::Completed]);
 }
 
 #[test]
 fn selecting_the_default_value_explicitly_runs_that_branch() {
     let h = run_with(&[("target", "box")]);
-    assert_eq!(h.commands("r1"), vec!["src", "seg_box", "post"]);
+    assert_eq!(h.commands("s-r1"), vec!["src", "seg_box", "post"]);
     assert_eq!(states_of(&h, "seg_point"), vec![StepState::Skipped]);
-    assert_eq!(h.finished("r1"), vec![Outcome::Completed]);
+    assert_eq!(h.finished("s-r1"), vec![Outcome::Completed]);
 }
 
 #[test]
 fn missing_key_uses_default_branch() {
     let h = run_with(&[]);
-    assert_eq!(h.commands("r1"), vec!["src", "seg_box", "post"]);
+    assert_eq!(h.commands("s-r1"), vec!["src", "seg_box", "post"]);
     assert_eq!(states_of(&h, "seg_point"), vec![StepState::Skipped]);
     assert!(states_of(&h, "seg_box").contains(&StepState::Done));
-    assert_eq!(h.finished("r1"), vec![Outcome::Completed]);
+    assert_eq!(h.finished("s-r1"), vec![Outcome::Completed]);
 }
 
 #[test]
@@ -157,8 +157,8 @@ fn each_request_selects_its_own_branch() {
     h.send(run_on(P, &[], 0, &[("target", "point")]));
     h.send(run_on(P, &[], 0, &[]));
     h.advance_to(1000);
-    assert_eq!(h.commands("r1"), vec!["src", "seg_point", "post"]);
-    assert_eq!(h.commands("r2"), vec!["src", "seg_box", "post"]);
-    assert_eq!(h.finished("r1"), vec![Outcome::Completed]);
-    assert_eq!(h.finished("r2"), vec![Outcome::Completed]);
+    assert_eq!(h.commands("s-r1"), vec!["src", "seg_point", "post"]);
+    assert_eq!(h.commands("s-r2"), vec!["src", "seg_box", "post"]);
+    assert_eq!(h.finished("s-r1"), vec![Outcome::Completed]);
+    assert_eq!(h.finished("s-r2"), vec![Outcome::Completed]);
 }

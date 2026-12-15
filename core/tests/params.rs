@@ -23,7 +23,9 @@ fn params_go_unchanged_into_every_command() {
     let mut s = scheduler(p());
     let given = [("level", "3"), ("mode", "fast")];
     let mut cmds = commands(&s.handle(run_on(P, &[], 0, &given), 0));
-    cmds.extend(commands(&s.handle(status("r1", "a", StepState::Done), 10)));
+    cmds.extend(commands(
+        &s.handle(status("s-r1", "a", StepState::Done), 10),
+    ));
     assert_eq!(
         cmds,
         vec![("a".to_string(), kv(&given)), ("b".to_string(), kv(&given))]
@@ -35,7 +37,7 @@ fn no_params_means_empty_params() {
     let mut s = scheduler(p());
     let out = s.handle(run(&[], 0), 0);
     assert!(out.contains(&Action::Command {
-        request_id: "r1".into(),
+        request_id: "s-r1".into(),
         step: "a".into(),
         mode: Mode::Once,
         params: vec![],

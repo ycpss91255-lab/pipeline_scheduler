@@ -46,11 +46,11 @@
 排程器只是指揮：告訴步驟何時執行、記錄它們的回報；資料在模組之間直接傳，不經過核心（D44）。核心不讀時鐘、不開執行緒、不做 I/O：外層把 ROS 訊息轉成 `Event`，呼叫 `Scheduler::handle`，再依序執行回傳的 `Action`。
 
 - `Pipeline::new(name, timeout_ms)`：建立一條 pipeline，`timeout_ms` 是請求的預設期限。`.step(name, deps)` 加步驟與它的前置步驟，`.step_with(name, deps, StepOpts::new().timeout_ms(ms).accepts(&[key]))` 另外指定步驟自己的期限與接受的請求參數，`.output(name, step)` 宣告輸出由哪一步產生。宣告順序不影響結果
-- `Scheduler::new(pipelines)`：不合法的定義會被拒絕，並列出所有 `PipelineError`（pipeline 名稱重複、同一個步驟名稱出現在多條 pipeline、期限為 0、步驟重複、依賴不存在的步驟、輸出來自不存在的步驟、依賴循環）
+- `Scheduler::new(pipelines, session)`：不合法的定義會被拒絕，並列出所有 `PipelineError`（pipeline 名稱重複、同一個步驟名稱出現在多條 pipeline、期限為 0、步驟重複、依賴不存在的步驟、輸出來自不存在的步驟、依賴循環）
 - `Scheduler::handle(event, now_ms) -> Vec<Action>`：唯一會改變狀態的入口。事件是 `Event::Run`（請求）、`Event::Status`（模組回報）、`Event::Tick`（時間經過）；動作依序是 `Accepted`／`Rejected`、`Command`、`Log`（一筆 action log）、`Finished`（帶 `Outcome`）
 - `Scheduler::next_deadline()`：下一個期限。每次 `handle` 後，外層依它設一次性計時器，到時送 `Tick`；固定週期送 `Tick` 也可以
 
-`now_ms` 由呼叫端提供，任何單調遞增的毫秒時鐘都可以（測試用假時鐘）；時鐘倒退不會 panic，受影響的耗時記為 0。期限在套用事件之前檢查，所以剛好在期限那一刻或之後到的回報會被忽略，請求改為逾時。請求 id 依序是 `r1`、`r2`…，同一個排程器內不重複使用。
+`now_ms` 由呼叫端提供，任何單調遞增的毫秒時鐘都可以（測試用假時鐘）；時鐘倒退不會 panic，受影響的耗時記為 0。期限在套用事件之前檢查，所以剛好在期限那一刻或之後到的回報會被忽略，請求改為逾時。呼叫端每次啟動排程器時須提供不同且非空的 `session`，排程器 node 在啟動時產生。排程器以它為前綴加上流水號，確保 `request_id` 在執行期間及重啟之間都不重複。
 
 步驟的指揮、失敗與逾時時的 SKIPPED 記錄、耗時的算法，規則見 [doc/contract.md](doc/contract.md)。
 
@@ -69,7 +69,7 @@
 排程器 node 用的純 Rust 膠合層，不依賴 ROS（D9）：
 
 - `PipelinePlan::from_config(config, modules)` → `to_pipeline()`：把 `config.toml` 和 `module.toml` 轉成核心的 `Pipeline`
-- `check_startup(configs, modules, ns)`、`build_scheduler(configs, modules, ns)`：所有 config 的啟動檢查（見下節「啟動檢查」）；`build_scheduler` 通過時回傳核心排程器與警告，否則回傳完整報告
+- `check_startup(configs, modules, ns)`、`build_scheduler(configs, modules, ns, session)`：所有 config 的啟動檢查（見下節「啟動檢查」）；`build_scheduler` 通過時回傳核心排程器與警告，否則回傳完整報告
 - `module_dirs(config_file, config)`、`collect_modules(found)`：找出各 config 的模組目錄，合併讀到的 `module.toml`
 - `RequestPipelines`：request id 對應 pipeline 名稱，供 action log 使用
 - `LogLine`：一行 JSON Lines action log（`to_json`、`write_to`、`parse`）

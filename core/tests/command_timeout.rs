@@ -23,7 +23,7 @@ fn without_a_step_timeout_it_is_the_requests_time_left() {
     let mut s = scheduler(Pipeline::new(P, 1000).step("a", &[]).step("b", &["a"]));
     assert_eq!(timeouts(&s.handle(run(&[], 0), 10)), vec![t("a", 1000)]);
     assert_eq!(
-        timeouts(&s.handle(status("r1", "a", StepState::Done), 400)),
+        timeouts(&s.handle(status("s-r1", "a", StepState::Done), 400)),
         vec![t("b", 610)]
     );
 }
@@ -36,7 +36,7 @@ fn a_shorter_step_timeout_wins() {
     let mut s = scheduler(p);
     assert_eq!(timeouts(&s.handle(run(&[], 0), 10)), vec![t("a", 100)]);
     assert_eq!(
-        timeouts(&s.handle(status("r1", "a", StepState::Done), 60)),
+        timeouts(&s.handle(status("s-r1", "a", StepState::Done), 60)),
         vec![t("b", 50)]
     );
 }
@@ -51,7 +51,7 @@ fn a_shorter_time_left_wins_over_the_step_timeout() {
     let mut s = scheduler(p);
     s.handle(run(&[], 0), 0);
     assert_eq!(
-        timeouts(&s.handle(status("r1", "a", StepState::Done), 300)),
+        timeouts(&s.handle(status("s-r1", "a", StepState::Done), 300)),
         vec![t("b", 700)]
     );
 }
@@ -72,7 +72,7 @@ fn parallel_steps_each_get_their_own() {
     let mut s = scheduler(p);
     s.handle(run(&[], 0), 0);
     assert_eq!(
-        timeouts(&s.handle(status("r1", "src", StepState::Done), 200)),
+        timeouts(&s.handle(status("s-r1", "src", StepState::Done), 200)),
         vec![t("seg_a", 100), t("seg_b", 800)]
     );
 }
@@ -81,7 +81,7 @@ fn parallel_steps_each_get_their_own() {
 fn it_is_never_zero() {
     let mut s = scheduler(Pipeline::new(P, 1000).step("a", &[]).step("b", &["a"]));
     s.handle(run(&[], 0), 0);
-    let out = s.handle(status("r1", "a", StepState::Done), 1000);
+    let out = s.handle(status("s-r1", "a", StepState::Done), 1000);
     assert!(
         timeouts(&out).is_empty(),
         "no command at the deadline: {out:?}"
@@ -89,7 +89,7 @@ fn it_is_never_zero() {
     let out = {
         let mut s = scheduler(Pipeline::new(P, 1000).step("a", &[]).step("b", &["a"]));
         s.handle(run(&[], 0), 0);
-        s.handle(status("r1", "a", StepState::Done), 999)
+        s.handle(status("s-r1", "a", StepState::Done), 999)
     };
     assert_eq!(timeouts(&out), vec![t("b", 1)]);
 }

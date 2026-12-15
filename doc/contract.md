@@ -37,7 +37,7 @@
 | 請求 | `outputs` | `string[]` | 要哪些輸出（`[[output]].name`）；空＝全部（D29）。排程器依此往回推，只跑需要的步驟 |
 | 請求 | `deadline_ms` | `uint32` | 整個請求的時限（毫秒）；`0`＝用 `[pipeline] timeout_ms`，因此每個請求都有時限 |
 | 請求 | `params` | `diagnostic_msgs/KeyValue[]` | 請求參數（例：`storage_level`）。排程器原樣放進每個 `StepCommand.params`。每個 key 都必須由這條 pipeline 用到的某個模組在 `[request_params]` 宣告，否則 `accepted=false`，`reason` 指出該 key |
-| 回應 | `request_id` | `string` | 排程器產生的請求編號，在該排程器執行期間唯一；使用端不產生。`accepted == false` 時為空字串 |
+| 回應 | `request_id` | `string` | 排程器產生的請求編號，在排程器整個生命週期與重啟之間唯一。step 不得假設其格式。使用端不產生。`accepted == false` 時為空字串 |
 | 回應 | `accepted` | `bool` | 是否受理 |
 | 回應 | `reason` | `string` | 不受理的原因（例：未知的 pipeline、未知的 output 名稱、未宣告的請求參數）；受理時為空字串 |
 
@@ -733,7 +733,7 @@ step.on_continuous(
 | `step` 不等於 `scheduler.step` | 忽略，不回報 |
 | `mode` 為 0 或未知值 | 回報 `FAILED`，detail `invalid mode <n>`，`duration_ms` 0 |
 | `ONCE` | 收到即回報 `STARTED`；等配對的輸入到齊（5.3）後呼叫 `on_command` 的 callback；node 呼叫 `done`／`done_with`／`failed`／`timeout` 時回報 `DONE`／`DONE`（帶 detail）／`FAILED`／`TIMEOUT`。等待輸入的時間算進 `duration_ms` |
-| `ONCE` 的輸入在 `timeout_ms` 內沒到齊 | 回報 `FAILED`，detail 依註冊順序列出缺的 port，例 `input 'in' for request r3 did not arrive`、`inputs 'image', 'depth' for request r3 did not arrive`；不呼叫 callback |
+| `ONCE` 的輸入在 `timeout_ms` 內沒到齊 | 回報 `FAILED`，detail 依註冊順序列出缺的 port，例 `input 'in' for request <request_id> did not arrive`、`inputs 'image', 'depth' for request <request_id> did not arrive`；不呼叫 callback |
 | 多個不同 `request_id` 的 `ONCE` | 各自執行、各自回報，耗時各自從自己的 `STARTED` 起算 |
 | `StepRequest` 沒呼叫 `done`／`done_with`／`failed`／`timeout` 就被丟棄 | 回報 `FAILED`，detail `dropped without result` |
 | 沒註冊 `on_command` 時收到 `ONCE` | 同上（`STARTED` 後 `FAILED dropped without result`） |

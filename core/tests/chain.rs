@@ -10,15 +10,15 @@ fn run_commands_only_first_step() {
         .script("b", None);
     let out = h.send(run(&[], 0));
     assert!(out.contains(&Action::Command {
-        request_id: "r1".into(),
+        request_id: "s-r1".into(),
         step: "a".into(),
         mode: Mode::Once,
         params: vec![],
         timeout_ms: DEFAULT_TIMEOUT,
         skipped_inputs: vec![],
     }));
-    assert_eq!(h.commands("r1"), vec!["a"]);
-    assert!(h.finished("r1").is_empty());
+    assert_eq!(h.commands("s-r1"), vec!["a"]);
+    assert!(h.finished("s-r1").is_empty());
 }
 
 #[test]
@@ -28,10 +28,10 @@ fn second_step_only_after_first_done() {
         .script("b", None);
     h.send(run(&[], 0));
     h.advance_to(29);
-    assert_eq!(h.commands("r1"), vec!["a"], "b must wait for a DONE");
+    assert_eq!(h.commands("s-r1"), vec!["a"], "b must wait for a DONE");
     h.advance_to(30);
-    assert_eq!(h.commands("r1"), vec!["a", "b"]);
-    assert!(h.finished("r1").is_empty());
+    assert_eq!(h.commands("s-r1"), vec!["a", "b"]);
+    assert!(h.finished("s-r1").is_empty());
 }
 
 #[test]
@@ -43,17 +43,17 @@ fn chain_completes_with_four_log_records() {
     h.send(run(&[], 0));
     h.advance_to(1000);
 
-    assert_eq!(h.commands("r1"), vec!["a", "b"]);
+    assert_eq!(h.commands("s-r1"), vec!["a", "b"]);
     assert_eq!(
-        h.log("r1"),
+        h.log("s-r1"),
         vec![
-            rec("r1", "a", StepState::Started, 0),
-            rec("r1", "a", StepState::Done, 30),
-            rec("r1", "b", StepState::Started, 0),
-            rec("r1", "b", StepState::Done, 20),
+            rec("s-r1", "a", StepState::Started, 0),
+            rec("s-r1", "a", StepState::Done, 30),
+            rec("s-r1", "b", StepState::Started, 0),
+            rec("s-r1", "b", StepState::Done, 20),
         ]
     );
-    assert_eq!(h.finished("r1"), vec![Outcome::Completed]);
+    assert_eq!(h.finished("s-r1"), vec![Outcome::Completed]);
 }
 
 #[test]
@@ -86,7 +86,7 @@ fn accepted_is_first_action_before_any_command() {
     assert_eq!(
         out.first(),
         Some(&Action::Accepted {
-            request_id: "r1".into()
+            request_id: "s-r1".into()
         }),
         "{out:?}"
     );

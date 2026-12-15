@@ -240,6 +240,7 @@ pub fn build_scheduler(
     configs: &[PipelineConfig],
     modules: &[ModuleSpec],
     ns: &str,
+    session: &str,
 ) -> Result<(Scheduler, Vec<StartupWarning>), StartupReport> {
     let mut report = check_startup(configs, modules, ns);
     if !report.is_ok() {
@@ -249,7 +250,7 @@ pub fn build_scheduler(
         .iter()
         .map(|c| PipelinePlan::from_config(c, modules).to_pipeline())
         .collect();
-    match Scheduler::new(pipelines) {
+    match Scheduler::new(pipelines, session) {
         Ok(scheduler) => Ok((scheduler, report.warnings)),
         Err(errors) => {
             report

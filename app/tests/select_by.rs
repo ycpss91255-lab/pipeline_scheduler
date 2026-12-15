@@ -46,7 +46,7 @@ fn modules() -> Vec<ModuleSpec> {
 fn scheduler() -> Scheduler {
     let config = PipelineConfig::from_toml_str(CONFIG).expect("config.toml");
     let plan = PipelinePlan::from_config(&config, &modules());
-    Scheduler::new(vec![plan.to_pipeline()]).expect("valid pipeline")
+    Scheduler::new(vec![plan.to_pipeline()], "s").expect("valid pipeline")
 }
 
 fn run(params: &[(&str, &str)]) -> Event {
@@ -63,7 +63,7 @@ fn run(params: &[(&str, &str)]) -> Event {
 
 fn done(step: &str) -> Event {
     Event::Status(StepStatus {
-        request_id: "r1".into(),
+        request_id: "s-r1".into(),
         step: step.into(),
         state: StepState::Done,
         detail: String::new(),
@@ -151,7 +151,7 @@ fn config_without_select_by_runs_every_step() {
         .replace("branch = \"point\"\n", "");
     let config = PipelineConfig::from_toml_str(&text).expect("config.toml");
     let plan = PipelinePlan::from_config(&config, &modules());
-    let mut s = Scheduler::new(vec![plan.to_pipeline()]).expect("valid pipeline");
+    let mut s = Scheduler::new(vec![plan.to_pipeline()], "s").expect("valid pipeline");
     let out = s.handle(run(&[]), 0);
     assert_eq!(
         out.iter().filter_map(command_step).collect::<Vec<_>>(),

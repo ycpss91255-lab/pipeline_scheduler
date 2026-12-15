@@ -55,7 +55,7 @@ fn run_pipeline(pipeline: Pipeline, params: &[(&str, &str)]) -> Harness {
 }
 
 fn states_of(h: &Harness, step: &str) -> Vec<StepState> {
-    h.log("r1")
+    h.log("s-r1")
         .iter()
         .filter(|r| r.step == step)
         .map(|r| r.state)
@@ -71,7 +71,7 @@ fn skipped_inputs_of(h: &Harness, step: &str) -> Vec<Vec<String>> {
                 step: s,
                 skipped_inputs,
                 ..
-            } if request_id == "r1" && s == step => Some(skipped_inputs.clone()),
+            } if request_id == "s-r1" && s == step => Some(skipped_inputs.clone()),
             _ => None,
         })
         .collect()
@@ -84,15 +84,15 @@ fn strings(v: &[&str]) -> Vec<String> {
 #[test]
 fn merge_step_whose_deps_are_all_skipped_is_skipped() {
     let h = run_merged(&[("target", "box")]);
-    assert_eq!(h.command_count("r1", "draw"), 0, "{:?}", h.actions);
+    assert_eq!(h.command_count("s-r1", "draw"), 0, "{:?}", h.actions);
     assert_eq!(states_of(&h, "draw"), vec![StepState::Skipped]);
-    assert_eq!(h.finished("r1"), vec![Outcome::Completed]);
+    assert_eq!(h.finished("s-r1"), vec![Outcome::Completed]);
 }
 
 #[test]
 fn skipped_merge_step_skips_steps_that_depend_only_on_it() {
     let h = run_merged(&[("target", "box")]);
-    assert_eq!(h.command_count("r1", "show"), 0, "{:?}", h.actions);
+    assert_eq!(h.command_count("s-r1", "show"), 0, "{:?}", h.actions);
     assert_eq!(states_of(&h, "show"), vec![StepState::Skipped]);
 }
 
@@ -168,9 +168,9 @@ fn step_whose_after_deps_are_all_skipped_is_skipped() {
         .step_with("seg_point", &["src"], StepOpts::new().branch("point"))
         .step("notify", &["seg_point"]);
     let h = run_pipeline(pipeline, &[("target", "box")]);
-    assert_eq!(h.command_count("r1", "notify"), 0, "{:?}", h.actions);
+    assert_eq!(h.command_count("s-r1", "notify"), 0, "{:?}", h.actions);
     assert_eq!(states_of(&h, "notify"), vec![StepState::Skipped]);
-    assert_eq!(h.finished("r1"), vec![Outcome::Completed]);
+    assert_eq!(h.finished("s-r1"), vec![Outcome::Completed]);
 }
 
 #[test]
@@ -197,7 +197,7 @@ fn pipeline_without_branches_sends_empty_skipped_inputs() {
             StepOpts::new().input("a", "seg_a").input("b", "seg_b"),
         );
     let h = run_pipeline(pipeline, &[]);
-    assert_eq!(h.commands("r1"), vec!["src", "seg_a", "seg_b", "cmp"]);
+    assert_eq!(h.commands("s-r1"), vec!["src", "seg_a", "seg_b", "cmp"]);
     for step in ["src", "seg_a", "seg_b", "cmp"] {
         assert_eq!(
             skipped_inputs_of(&h, step),
@@ -205,7 +205,7 @@ fn pipeline_without_branches_sends_empty_skipped_inputs() {
             "{step}"
         );
     }
-    assert_eq!(h.finished("r1"), vec![Outcome::Completed]);
+    assert_eq!(h.finished("s-r1"), vec![Outcome::Completed]);
 }
 
 #[test]
@@ -250,7 +250,7 @@ fn run_accepts_output_of_merge_step_with_an_executed_dep() {
     assert!(rejections(&out).is_empty(), "{out:?}");
     accepted_id(&out);
     h.advance_to(1000);
-    assert_eq!(h.finished("r1"), vec![Outcome::Completed]);
+    assert_eq!(h.finished("s-r1"), vec![Outcome::Completed]);
 }
 
 #[test]
@@ -260,6 +260,6 @@ fn run_accepts_output_of_merge_step_when_its_branch_is_selected() {
     assert!(rejections(&out).is_empty(), "{out:?}");
     accepted_id(&out);
     h.advance_to(1000);
-    assert_eq!(h.commands("r1"), vec!["src", "seg_point", "draw", "show"]);
-    assert_eq!(h.finished("r1"), vec![Outcome::Completed]);
+    assert_eq!(h.commands("s-r1"), vec!["src", "seg_point", "draw", "show"]);
+    assert_eq!(h.finished("s-r1"), vec![Outcome::Completed]);
 }

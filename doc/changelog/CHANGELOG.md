@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- 排程器每次啟動都為 `Run` 的 `request_id` 加上新的 session 前綴，避免單獨重啟排程器後，模組將暫存的舊輸入配給新請求（#73）
+
 ### Changed
 - 依 [#57 的決定](https://github.com/ycpss91255-lab/pipeline_scheduler/issues/57#issuecomment-7717902906) 調整啟動規則。排程器先等 `StepCommand` 配對數達到步驟總數（最多 5 秒），再送出 `CONTINUOUS`，並沿用相同的 `request_id` 每秒重送，直到各步驟回報狀態（#64）
 - 持續模式中重複收到相同 `request_id` 的 `CONTINUOUS` 時，忽略指令，不重啟也不回報 `StepStatus`。所有 realtime 模組都要遵守這項冪等規則，包括未使用整合套件的模組（#62）

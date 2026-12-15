@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use pipeline_scheduler_app::{build_scheduler, collect_modules, module_dirs, StartupWarning};
 use pipeline_scheduler_contract::{ModuleSpec, PipelineConfig};
@@ -45,7 +46,11 @@ pub fn load(config_files: &[PathBuf], ns: &str) -> Result<Loaded, Vec<String>> {
     if !errors.is_empty() {
         return Err(errors);
     }
-    match build_scheduler(&configs, &modules, ns) {
+    let started = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_else(|e| e.duration());
+    let session = format!("{:x}-{:x}", started.as_nanos(), std::process::id());
+    match build_scheduler(&configs, &modules, ns, &session) {
         Ok((scheduler, warnings)) => Ok(Loaded {
             configs,
             scheduler,

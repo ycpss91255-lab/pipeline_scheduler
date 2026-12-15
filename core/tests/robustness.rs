@@ -18,11 +18,11 @@ fn status_for_unknown_step_is_ignored() {
         .script("a", Some(10))
         .script("b", Some(10));
     h.send(run(&[], 0));
-    let out = h.send(status("r1", "ghost", StepState::Done));
+    let out = h.send(status("s-r1", "ghost", StepState::Done));
     assert!(out.is_empty(), "{out:?}");
     h.advance_to(1000);
-    assert_eq!(h.commands("r1"), vec!["a", "b"]);
-    assert_eq!(h.finished("r1"), vec![Outcome::Completed]);
+    assert_eq!(h.commands("s-r1"), vec!["a", "b"]);
+    assert_eq!(h.finished("s-r1"), vec![Outcome::Completed]);
 }
 
 #[test]
@@ -32,8 +32,8 @@ fn status_after_completion_is_ignored() {
         .script("b", Some(10));
     h.send(run(&[], 0));
     h.advance_to(100);
-    assert_eq!(h.finished("r1"), vec![Outcome::Completed]);
-    let out = h.send(status("r1", "b", StepState::Done));
+    assert_eq!(h.finished("s-r1"), vec![Outcome::Completed]);
+    let out = h.send(status("s-r1", "b", StepState::Done));
     assert!(out.is_empty(), "{out:?}");
 }
 

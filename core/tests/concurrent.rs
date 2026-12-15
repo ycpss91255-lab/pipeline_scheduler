@@ -1,64 +1,64 @@
 mod common;
 
 use common::*;
-use pipeline_scheduler_core::{Outcome, StepState};
+use pipeline_scheduler_core::{Outcome, Scheduler, StepState};
 
 #[test]
 fn interleaved_requests_do_not_interfere() {
     let mut h = Harness::new(chain_pipeline())
-        .script_for("r1", "a", Some(100))
-        .script_for("r1", "b", Some(10))
-        .script_for("r2", "a", Some(10))
-        .script_for("r2", "b", Some(10));
+        .script_for("s-r1", "a", Some(100))
+        .script_for("s-r1", "b", Some(10))
+        .script_for("s-r2", "a", Some(10))
+        .script_for("s-r2", "b", Some(10));
     h.send(run(&[], 0));
     h.advance_to(5);
     h.send(run(&[], 0));
 
     h.advance_to(50);
     assert_eq!(
-        h.commands("r1"),
+        h.commands("s-r1"),
         vec!["a"],
-        "r2 progress must not advance r1"
+        "s-r2 progress must not advance s-r1"
     );
-    assert_eq!(h.commands("r2"), vec!["a", "b"]);
-    assert_eq!(h.finished("r2"), vec![Outcome::Completed]);
-    assert!(h.finished("r1").is_empty());
+    assert_eq!(h.commands("s-r2"), vec!["a", "b"]);
+    assert_eq!(h.finished("s-r2"), vec![Outcome::Completed]);
+    assert!(h.finished("s-r1").is_empty());
 
     h.advance_to(1000);
     assert_eq!(
-        h.log("r1"),
+        h.log("s-r1"),
         vec![
-            rec("r1", "a", StepState::Started, 0),
-            rec("r1", "a", StepState::Done, 100),
-            rec("r1", "b", StepState::Started, 0),
-            rec("r1", "b", StepState::Done, 10),
+            rec("s-r1", "a", StepState::Started, 0),
+            rec("s-r1", "a", StepState::Done, 100),
+            rec("s-r1", "b", StepState::Started, 0),
+            rec("s-r1", "b", StepState::Done, 10),
         ]
     );
     assert_eq!(
-        h.log("r2"),
+        h.log("s-r2"),
         vec![
-            rec("r2", "a", StepState::Started, 0),
-            rec("r2", "a", StepState::Done, 10),
-            rec("r2", "b", StepState::Started, 0),
-            rec("r2", "b", StepState::Done, 10),
+            rec("s-r2", "a", StepState::Started, 0),
+            rec("s-r2", "a", StepState::Done, 10),
+            rec("s-r2", "b", StepState::Started, 0),
+            rec("s-r2", "b", StepState::Done, 10),
         ]
     );
-    assert_eq!(h.finished("r1"), vec![Outcome::Completed]);
+    assert_eq!(h.finished("s-r1"), vec![Outcome::Completed]);
 }
 
 #[test]
 fn deadlines_are_per_request() {
     let mut h = Harness::new(chain_pipeline())
-        .script_for("r1", "a", Some(10))
-        .script_for("r1", "b", None)
-        .script_for("r2", "a", Some(10))
-        .script_for("r2", "b", Some(10));
+        .script_for("s-r1", "a", Some(10))
+        .script_for("s-r1", "b", None)
+        .script_for("s-r2", "a", Some(10))
+        .script_for("s-r2", "b", Some(10));
     h.send(run(&[], 100));
     h.send(run(&[], 0));
     h.advance_to(1000);
-    assert_eq!(h.finished("r1"), vec![Outcome::TimedOut]);
-    assert_eq!(h.finished("r2"), vec![Outcome::Completed]);
-    assert!(h.log("r2").iter().all(|r| r.state != StepState::Timeout));
+    assert_eq!(h.finished("s-r1"), vec![Outcome::TimedOut]);
+    assert_eq!(h.finished("s-r2"), vec![Outcome::Completed]);
+    assert!(h.log("s-r2").iter().all(|r| r.state != StepState::Timeout));
 }
 
 #[test]
@@ -78,8 +78,8 @@ fn request_ids_are_created_by_the_scheduler_and_never_reused() {
 #[test]
 fn request_ids_are_predictable() {
     let mut s = scheduler(chain_pipeline());
-    assert_eq!(accepted_id(&s.handle(run(&[], 0), 0)), "r1");
-    assert_eq!(accepted_id(&s.handle(run(&[], 0), 0)), "r2");
+    assert_eq!(accepted_id(&s.handle(run(&[], 0), 0)), "s-r1");
+    assert_eq!(accepted_id(&s.handle(run(&[], 0), 0)), "s-r2");
 }
 
 #[test]
@@ -92,4 +92,16 @@ fn commands_and_logs_carry_the_created_id() {
     assert_eq!(h.commands(&id), vec!["a", "b"]);
     assert_eq!(h.log(&id).len(), 4);
     assert_eq!(h.finished(&id), vec![Outcome::Completed]);
+}
+
+#[test]
+fn request_ids_are_unique_within_and_across_sessions() {
+    let mut seen = std::collections::BTreeSet::new();
+    for session in ["first", "second"] {
+        let mut s = Scheduler::new(vec![chain_pipeline()], session).expect("valid pipeline");
+        for t in 0..2 {
+            let id = accepted_id(&s.handle(run(&[], 0), t));
+            assert!(seen.insert(id.clone()), "session {session} reused {id}");
+        }
+    }
 }

@@ -45,11 +45,11 @@ fn updated_when_requests_finish() {
     s.handle(run(&[], 800), 0);
     s.handle(run(&[], 0), 0);
 
-    s.handle(status("r2", "a", StepState::Done), 10);
-    s.handle(status("r2", "b", StepState::Done), 20);
+    s.handle(status("s-r2", "a", StepState::Done), 10);
+    s.handle(status("s-r2", "b", StepState::Done), 20);
     assert_eq!(s.next_deadline(), Some(800));
 
-    s.handle(failed("r3", "a", "boom"), 30);
+    s.handle(failed("s-r3", "a", "boom"), 30);
     assert_eq!(s.next_deadline(), Some(1000));
 
     s.handle(Event::Tick, 1000);

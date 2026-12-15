@@ -18,9 +18,9 @@ fn next_deadline_includes_the_step_timeout() {
         Some(110),
         "a's step deadline comes before the request's 1010"
     );
-    s.handle(status("r1", "a", StepState::Done), 40);
+    s.handle(status("s-r1", "a", StepState::Done), 40);
     assert_eq!(s.next_deadline(), Some(90));
-    s.handle(status("r1", "b", StepState::Done), 60);
+    s.handle(status("s-r1", "b", StepState::Done), 60);
     assert_eq!(s.next_deadline(), None);
 }
 
@@ -41,7 +41,7 @@ fn step_not_done_in_time_times_out_the_request() {
         (log[1].step.as_str(), log[1].state, log[1].duration_ms),
         ("b", StepState::Skipped, 0)
     );
-    assert_eq!(finished_in(&out, "r1"), vec![Outcome::TimedOut]);
+    assert_eq!(finished_in(&out, "s-r1"), vec![Outcome::TimedOut]);
     assert_eq!(s.next_deadline(), None);
 }
 
@@ -49,9 +49,13 @@ fn step_not_done_in_time_times_out_the_request() {
 fn step_timeout_counts_from_the_command_not_from_started() {
     let mut s = scheduler(timed());
     s.handle(run(&[], 0), 0);
-    s.handle(status("r1", "a", StepState::Started), 60);
+    s.handle(status("s-r1", "a", StepState::Started), 60);
     let out = s.handle(Event::Tick, 100);
-    assert_eq!(finished_in(&out, "r1"), vec![Outcome::TimedOut], "{out:?}");
+    assert_eq!(
+        finished_in(&out, "s-r1"),
+        vec![Outcome::TimedOut],
+        "{out:?}"
+    );
     let a: Vec<_> = logs_in(&out)
         .into_iter()
         .filter(|r| r.step == "a")
@@ -64,12 +68,12 @@ fn step_timeout_counts_from_the_command_not_from_started() {
 fn done_exactly_at_step_deadline_is_too_late() {
     let mut s = scheduler(timed());
     s.handle(run(&[], 0), 0);
-    let out = s.handle(status("r1", "a", StepState::Done), 100);
+    let out = s.handle(status("s-r1", "a", StepState::Done), 100);
     assert!(
         logs_in(&out).iter().all(|r| r.state != StepState::Done),
         "{out:?}"
     );
-    assert_eq!(finished_in(&out, "r1"), vec![Outcome::TimedOut]);
+    assert_eq!(finished_in(&out, "s-r1"), vec![Outcome::TimedOut]);
 }
 
 #[test]
@@ -79,7 +83,7 @@ fn step_done_in_time_keeps_going() {
         .script("b", Some(49));
     h.send(run(&[], 0));
     h.advance_to(1000);
-    assert_eq!(h.finished("r1"), vec![Outcome::Completed]);
+    assert_eq!(h.finished("s-r1"), vec![Outcome::Completed]);
 }
 
 #[test]
@@ -89,11 +93,11 @@ fn later_step_timeout_counts_from_its_own_command() {
         .script("b", None);
     h.send(run(&[], 0));
     h.advance_to(129);
-    assert!(h.finished("r1").is_empty());
+    assert!(h.finished("s-r1").is_empty());
     h.advance_to(130);
-    assert_eq!(h.finished("r1"), vec![Outcome::TimedOut]);
+    assert_eq!(h.finished("s-r1"), vec![Outcome::TimedOut]);
     assert!(h
-        .log("r1")
+        .log("s-r1")
         .iter()
         .any(|r| r.step == "b" && r.state == StepState::Timeout && r.duration_ms == 50));
 }
@@ -111,9 +115,9 @@ fn step_timeout_running_siblings_follow_rule_b() {
         .script("other", None);
     h.send(run(&[], 0));
     h.advance_to(40);
-    assert_eq!(h.finished("r1"), vec![Outcome::TimedOut]);
+    assert_eq!(h.finished("s-r1"), vec![Outcome::TimedOut]);
     let settled: Vec<_> = h
-        .log("r1")
+        .log("s-r1")
         .into_iter()
         .filter(|r| !matches!(r.state, StepState::Started | StepState::Done))
         .map(|r| (r.step, r.state))

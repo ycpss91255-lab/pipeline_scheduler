@@ -6,7 +6,7 @@ fn two_step_pipeline_runs_to_completion() {
         .step_with("a", &[], StepOpts::new().accepts(&["level"]))
         .step("b", &["a"])
         .output("out", "b");
-    let mut s = Scheduler::new(vec![pipeline]).expect("valid pipeline");
+    let mut s = Scheduler::new(vec![pipeline], "s").expect("valid pipeline");
 
     let params = vec![("level".to_string(), "3".to_string())];
     let run = RunRequest {
@@ -19,11 +19,11 @@ fn two_step_pipeline_runs_to_completion() {
     assert_eq!(
         out[0],
         Action::Accepted {
-            request_id: "r1".into()
+            request_id: "s-r1".into()
         }
     );
     assert!(out.contains(&Action::Command {
-        request_id: "r1".into(),
+        request_id: "s-r1".into(),
         step: "a".into(),
         mode: Mode::Once,
         params,
@@ -34,7 +34,7 @@ fn two_step_pipeline_runs_to_completion() {
 
     let done = |step: &str| {
         Event::Status(StepStatus {
-            request_id: "r1".into(),
+            request_id: "s-r1".into(),
             step: step.into(),
             state: StepState::Done,
             detail: String::new(),
@@ -43,7 +43,7 @@ fn two_step_pipeline_runs_to_completion() {
     s.handle(done("a"), 10);
     let out = s.handle(done("b"), 30);
     assert!(out.contains(&Action::Finished {
-        request_id: "r1".into(),
+        request_id: "s-r1".into(),
         outcome: Outcome::Completed
     }));
     assert_eq!(s.next_deadline(), None);

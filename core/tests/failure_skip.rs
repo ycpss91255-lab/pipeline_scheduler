@@ -14,16 +14,16 @@ fn chain3() -> Pipeline {
 fn failure_skips_every_downstream_step_then_finishes() {
     let mut s = scheduler(chain3());
     s.handle(run(&[], 0), 0);
-    s.handle(status("r1", "a", StepState::Started), 0);
-    let out = s.handle(failed("r1", "a", "no device"), 25);
+    s.handle(status("s-r1", "a", StepState::Started), 0);
+    let out = s.handle(failed("s-r1", "a", "no device"), 25);
     assert_eq!(
         out,
         vec![
-            Action::Log(rec_detail("r1", "a", StepState::Failed, 25, "no device")),
-            Action::Log(skipped_after("r1", "b", "a")),
-            Action::Log(skipped_after("r1", "c", "a")),
+            Action::Log(rec_detail("s-r1", "a", StepState::Failed, 25, "no device")),
+            Action::Log(skipped_after("s-r1", "b", "a")),
+            Action::Log(skipped_after("s-r1", "c", "a")),
             Action::Finished {
-                request_id: "r1".into(),
+                request_id: "s-r1".into(),
                 outcome: Outcome::Failed
             },
         ]
@@ -34,17 +34,17 @@ fn failure_skips_every_downstream_step_then_finishes() {
 fn failure_in_middle_skips_only_what_is_left() {
     let mut s = scheduler(chain3());
     s.handle(run(&[], 0), 0);
-    s.handle(status("r1", "a", StepState::Done), 10);
-    let out = s.handle(failed("r1", "b", "crash"), 30);
+    s.handle(status("s-r1", "a", StepState::Done), 10);
+    let out = s.handle(failed("s-r1", "b", "crash"), 30);
     assert_eq!(
         logs_in(&out),
         vec![
-            rec_detail("r1", "b", StepState::Failed, 20, "crash"),
-            skipped_after("r1", "c", "b"),
+            rec_detail("s-r1", "b", StepState::Failed, 20, "crash"),
+            skipped_after("s-r1", "c", "b"),
         ],
         "a is DONE and is not logged again"
     );
-    assert_eq!(finished_in(&out, "r1"), vec![Outcome::Failed]);
+    assert_eq!(finished_in(&out, "s-r1"), vec![Outcome::Failed]);
     assert!(
         !out.iter().any(|a| matches!(a, Action::Command { .. })),
         "{out:?}"
@@ -61,15 +61,15 @@ fn failure_in_a_branch_skips_its_downstream_steps() {
         .script("depth", Some(5));
     h.send(run(&[], 0));
     h.advance_to(20);
-    let out = h.send(failed("r1", "seg_a", "no mask"));
+    let out = h.send(failed("s-r1", "seg_a", "no mask"));
 
     let log = logs_in(&out);
     assert!(
-        log.contains(&skipped_after("r1", "cmp", "seg_a")),
+        log.contains(&skipped_after("s-r1", "cmp", "seg_a")),
         "{log:?}"
     );
     assert!(
-        log.contains(&skipped_after("r1", "depth", "seg_a")),
+        log.contains(&skipped_after("s-r1", "depth", "seg_a")),
         "{log:?}"
     );
     assert!(
@@ -80,7 +80,7 @@ fn failure_in_a_branch_skips_its_downstream_steps() {
     assert_eq!(
         out.last(),
         Some(&Action::Finished {
-            request_id: "r1".into(),
+            request_id: "s-r1".into(),
             outcome: Outcome::Failed
         })
     );
@@ -92,26 +92,26 @@ fn failure_in_a_branch_skips_its_downstream_steps() {
     let late = h.advance_to(1000);
     assert!(late.is_empty(), "{late:?}");
     assert!(h
-        .log("r1")
+        .log("s-r1")
         .iter()
         .all(|r| r.step != "seg_b" || r.state == StepState::Started));
-    assert_eq!(h.command_count("r1", "cmp"), 0);
-    assert_eq!(h.command_count("r1", "depth"), 0);
-    assert_eq!(h.finished("r1"), vec![Outcome::Failed]);
+    assert_eq!(h.command_count("s-r1", "cmp"), 0);
+    assert_eq!(h.command_count("s-r1", "depth"), 0);
+    assert_eq!(h.finished("s-r1"), vec![Outcome::Failed]);
 }
 
 #[test]
 fn steps_skipped_for_outputs_are_not_logged_twice() {
     let mut s = scheduler(fork_pipeline());
     s.handle(run(&["3d"], 0), 0);
-    s.handle(status("r1", "src", StepState::Done), 10);
-    let out = s.handle(failed("r1", "seg_a", "boom"), 20);
+    s.handle(status("s-r1", "src", StepState::Done), 10);
+    let out = s.handle(failed("s-r1", "seg_a", "boom"), 20);
     let log = logs_in(&out);
     assert_eq!(
         log,
         vec![
-            rec_detail("r1", "seg_a", StepState::Failed, 10, "boom"),
-            skipped_after("r1", "depth", "seg_a"),
+            rec_detail("s-r1", "seg_a", StepState::Failed, 10, "boom"),
+            skipped_after("s-r1", "depth", "seg_a"),
         ]
     );
 }
@@ -126,33 +126,35 @@ fn unrelated_steps_not_commanded_are_skipped_as_request_failed() {
         .step("e", &["a"]);
     let mut s = scheduler(p);
     s.handle(run(&[], 0), 0);
-    let out = s.handle(failed("r1", "a", "boom"), 10);
+    let out = s.handle(failed("s-r1", "a", "boom"), 10);
     assert_eq!(
         out,
         vec![
-            Action::Log(rec_detail("r1", "a", StepState::Failed, 10, "boom")),
+            Action::Log(rec_detail("s-r1", "a", StepState::Failed, 10, "boom")),
             Action::Log(rec_detail(
-                "r1",
+                "s-r1",
                 "c",
                 StepState::Skipped,
                 0,
                 "request failed"
             )),
             Action::Log(rec_detail(
-                "r1",
+                "s-r1",
                 "d",
                 StepState::Skipped,
                 0,
                 "request failed"
             )),
-            Action::Log(skipped_after("r1", "e", "a")),
+            Action::Log(skipped_after("s-r1", "e", "a")),
             Action::Finished {
-                request_id: "r1".into(),
+                request_id: "s-r1".into(),
                 outcome: Outcome::Failed
             },
         ],
         "b is running and gets no record; others in declaration order"
     );
-    assert!(s.handle(status("r1", "b", StepState::Done), 20).is_empty());
-    assert!(s.handle(failed("r1", "b", "late"), 30).is_empty());
+    assert!(s
+        .handle(status("s-r1", "b", StepState::Done), 20)
+        .is_empty());
+    assert!(s.handle(failed("s-r1", "b", "late"), 30).is_empty());
 }
