@@ -89,11 +89,58 @@ fn startup_covers_realtime_steps_of_every_pipeline() {
 }
 
 #[test]
-fn startup_opens_no_request_and_no_deadline() {
+fn continuous_deadline_tracks_pending_steps_until_all_have_started() {
+    let mut s = scheduler(rt_pipeline());
+    s.handle(Event::Startup, 75);
+    assert_eq!(s.next_deadline(), Some(1075));
+    s.handle(run(&["seg"], 200), 100);
+    assert_eq!(s.next_deadline(), Some(300));
+    s.handle(Event::Tick, 300);
+    assert_eq!(s.next_deadline(), Some(1075));
+    s.handle(Event::Tick, 1075);
+    assert_eq!(s.next_deadline(), Some(2075));
+    s.handle(status("continuous-cam", "cam", StepState::Started), 1100);
+    assert_eq!(s.next_deadline(), Some(2075));
+    s.handle(status("continuous-imu", "imu", StepState::Started), 1200);
+    assert_eq!(s.next_deadline(), None);
+}
+
+#[test]
+fn continuous_retries_every_second_only_for_steps_awaiting_started() {
+    let mut s = scheduler(rt_pipeline());
+    s.handle(Event::Startup, 75);
+    assert!(s.handle(Event::Tick, 1074).is_empty());
+    assert_eq!(
+        s.handle(Event::Tick, 1075),
+        vec![
+            lifecycle("cam", Mode::Continuous),
+            lifecycle("imu", Mode::Continuous)
+        ]
+    );
+    s.handle(status("continuous-cam", "cam", StepState::Started), 1100);
+    assert!(s.handle(Event::Tick, 2074).is_empty());
+    assert_eq!(
+        s.handle(Event::Tick, 2075),
+        vec![lifecycle("imu", Mode::Continuous)]
+    );
+    s.handle(status("continuous-imu", "imu", StepState::Started), 2100);
+    for now in [3075, 4075, 5075] {
+        assert!(s.handle(Event::Tick, now).is_empty());
+    }
+}
+
+#[test]
+fn continuous_retries_add_no_logs_and_started_reports_each_steps_resends() {
     let mut s = scheduler(rt_pipeline());
     s.handle(Event::Startup, 0);
-    assert_eq!(s.next_deadline(), None);
-    assert!(s.handle(Event::Tick, 1_000_000).is_empty());
+    for (now, step, detail) in [(1000, "cam", "resends=1"), (2000, "imu", "resends=2")] {
+        let retry = s.handle(Event::Tick, now);
+        assert!(retry.iter().all(|a| !matches!(a, Action::Log(_))));
+        let id = format!("continuous-{step}");
+        let started = s.handle(status(&id, step, StepState::Started), now + 5);
+        let record = rec_detail(&id, step, StepState::Started, 0, detail);
+        assert_eq!(started, vec![Action::Log(record)]);
+    }
 }
 
 #[test]
@@ -120,11 +167,12 @@ fn continuous_started_is_logged() {
     let out = s.handle(status("continuous-cam", "cam", StepState::Started), 5);
     assert_eq!(
         out,
-        vec![Action::Log(rec(
+        vec![Action::Log(rec_detail(
             "continuous-cam",
             "cam",
             StepState::Started,
-            0
+            0,
+            "resends=0"
         ))]
     );
 }
@@ -222,11 +270,12 @@ fn continuous_status_does_not_touch_requests() {
     let out = s.handle(status("continuous-cam", "cam", StepState::Started), 3);
     assert_eq!(
         out,
-        vec![Action::Log(rec(
+        vec![Action::Log(rec_detail(
             "continuous-cam",
             "cam",
             StepState::Started,
-            0
+            0,
+            "resends=0"
         ))]
     );
     let out = s.handle(status("r1", "seg", StepState::Done), 4);
