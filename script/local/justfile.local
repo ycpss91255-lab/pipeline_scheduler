@@ -48,7 +48,7 @@ test-runtime:
     bash test/runtime_image.sh
 
 test-ros *args: _image-test
-    mkdir -p .ros_ws && exec 9>.ros_ws/.lock && \
+    @mkdir -p .ros_ws && exec 9>.ros_ws/.lock && \
     { flock -n 9 || { echo '另一個 test-ros 正在使用 .ros_ws，等待中' >&2 && flock 9; }; } && \
     net="ps-test-ros-$$" && docker network create "$net" >/dev/null && \
     trap 'docker network rm "$net" >/dev/null' EXIT && trap 'exit 130' INT TERM && \
