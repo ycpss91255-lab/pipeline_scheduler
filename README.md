@@ -147,4 +147,6 @@ crate 內的模組：
 
 第一版實作中（#1）：目前支援收到請求才執行（`on_request`）的串接、分岔同步、略過、逾時和 action log。也支援持續運行（`realtime`）。
 
-啟動時，排程器會等 `~/step_command` 已配對的訂閱數達到步驟總數，最多等 5 秒，接著向每個 realtime 步驟送出 `CONTINUOUS`。對尚未回報 `STARTED` 的步驟，排程器每 1 秒重送一次，沿用同一個 `request_id`（`continuous-<step>`）。重送不另寫 action log，該步驟的 `STARTED` 會在 `detail` 記錄 `resends=<N>`（不含首次送出）。
+啟動時，排程器會等 `~/step_command` 已配對的訂閱數達到步驟總數，最多等 5 秒，接著向每個 realtime 步驟送出 `CONTINUOUS`。對尚未回報 `STARTED` 的步驟，排程器每 1 秒重送一次，沿用同一個 `request_id`（`continuous-<step>`）。重送間隔的精度受 `scheduler.tick_ms` 限制。
+
+重送不另寫 action log。排程器在 action log 中將該步驟第一筆 `STARTED` 的 `detail` 設為 `resends=<N>`，N 是該步驟的重送次數，不含首次送出。模組回報的 `StepStatus` 不必填入重送次數。對同一步驟和同一個 `request_id`，排程器不再記錄後續重複的 `STARTED`。
