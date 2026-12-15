@@ -68,12 +68,22 @@ impl Request {
     }
 }
 
+const CONTINUOUS_RETRY_MS: u64 = 1000;
+
+#[derive(Debug)]
+struct ContinuousStep {
+    name: String,
+    since: u64,
+    retry_at: Option<u64>,
+    resends: u64,
+}
+
 #[derive(Debug)]
 pub struct Scheduler {
     pipelines: Vec<Pipeline>,
     requests: HashMap<String, Request>,
     accepted: u64,
-    continuous: Vec<(String, u64)>,
+    continuous: Vec<ContinuousStep>,
 }
 
 impl Scheduler {
@@ -120,6 +130,7 @@ impl Scheduler {
         self.requests
             .values()
             .map(|r| r.next_deadline(&self.pipelines[r.pipeline]))
+            .chain(self.continuous.iter().filter_map(|s| s.retry_at))
             .min()
     }
 
@@ -129,7 +140,7 @@ impl Scheduler {
         match event {
             Event::Run(req) => self.on_run(req, now_ms, &mut out),
             Event::Status(st) => self.on_status(st, now_ms, &mut out),
-            Event::Tick => {}
+            Event::Tick => self.retry_continuous(now_ms, &mut out),
             Event::Startup => self.on_startup(now_ms, &mut out),
             Event::Shutdown => self.on_shutdown(&mut out),
         }
@@ -143,17 +154,31 @@ impl Scheduler {
             .flat_map(|p| &p.steps)
             .filter(|s| s.opts.realtime)
         {
-            self.continuous.push((s.name.clone(), now));
+            self.continuous.push(ContinuousStep {
+                name: s.name.clone(),
+                since: now,
+                retry_at: now.checked_add(CONTINUOUS_RETRY_MS),
+                resends: 0,
+            });
             out.push(Self::lifecycle(&s.name, Mode::Continuous));
         }
     }
 
-    fn on_shutdown(&self, out: &mut Vec<Action>) {
-        out.extend(
-            self.continuous
-                .iter()
-                .map(|(step, _)| Self::lifecycle(step, Mode::Stop)),
-        );
+    fn retry_continuous(&mut self, now: u64, out: &mut Vec<Action>) {
+        for step in &mut self.continuous {
+            if step.retry_at.is_some_and(|at| now >= at) {
+                out.push(Self::lifecycle(&step.name, Mode::Continuous));
+                step.resends += 1;
+                step.retry_at = now.checked_add(CONTINUOUS_RETRY_MS);
+            }
+        }
+    }
+
+    fn on_shutdown(&mut self, out: &mut Vec<Action>) {
+        for step in &mut self.continuous {
+            step.retry_at = None;
+            out.push(Self::lifecycle(&step.name, Mode::Stop));
+        }
     }
 
     fn lifecycle(step: &str, mode: Mode) -> Action {
@@ -168,18 +193,27 @@ impl Scheduler {
     }
 
     fn on_continuous_status(&mut self, st: StepStatus, now: u64, out: &mut Vec<Action>) {
-        let Some((_, since)) = self.continuous.iter_mut().find(|(step, _)| {
-            *step == st.step && st.request_id.strip_prefix("continuous-") == Some(step)
+        let Some(step) = self.continuous.iter_mut().find(|s| {
+            s.name == st.step && st.request_id.strip_prefix("continuous-") == Some(s.name.as_str())
         }) else {
             return;
         };
         match st.state {
             StepState::Started => {
-                *since = now;
-                out.push(Action::log(&st.request_id, &st.step, StepState::Started, 0));
+                if step.retry_at.take().is_none() {
+                    return;
+                }
+                step.since = now;
+                out.push(Action::log_detail(
+                    &st.request_id,
+                    &st.step,
+                    StepState::Started,
+                    0,
+                    format!("resends={}", step.resends),
+                ));
             }
             StepState::Done => {
-                let elapsed = now.saturating_sub(*since);
+                let elapsed = now.saturating_sub(step.since);
                 out.push(Action::log_detail(
                     &st.request_id,
                     &st.step,

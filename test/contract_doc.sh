@@ -94,6 +94,16 @@ else
   fail "1.2 StepCommand table has no \`skipped_inputs\` | \`string[]\` row"
 fi
 
+retry_rule=$(grep '重送' "$DOC")
+if grep -q 'CONTINUOUS' <<<"$retry_rule" &&
+   grep -q 'STARTED' <<<"$retry_rule" &&
+   grep -qE '每隔? *(1 *秒|1000 *ms)' <<<"$retry_rule" &&
+   grep -qE '(沿用|同一|相同).*request_id|request_id.*(不變|相同)' <<<"$retry_rule"; then
+  pass "CONTINUOUS retries every second with the same request_id until STARTED"
+else
+  fail "contract must specify CONTINUOUS retries every second with the same request_id until STARTED"
+fi
+
 ch5=$(section_text '^## 5\.'; section_text '^### 5\.1'; section_text '^### 5\.2'; section_text '^### 5\.3')
 for acc in step scheduler_node wiring_enabled input_buffer; do
   if grep -qE "(^|[^A-Za-z0-9_])${acc}\\(\\)" <<<"$ch5"; then

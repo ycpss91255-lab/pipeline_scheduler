@@ -212,15 +212,15 @@ impl State {
     }
 
     fn try_startup(&mut self, now: u64) {
-        let matched = self.node.count_publishers(&self.status_topic).unwrap_or(0);
+        let matched = self.command_pub.get_subscription_count().unwrap_or(0);
         if matched < self.steps {
             if now < STARTUP_MATCH_WAIT_MS {
                 return;
             }
             log_warn!(
                 &self.logger,
-                "{}: {matched} of {} step publisher(s) found after {STARTUP_MATCH_WAIT_MS} ms; sending CONTINUOUS anyway",
-                self.status_topic,
+                "{}: {matched} of {} subscription(s) matched after {STARTUP_MATCH_WAIT_MS} ms; sending CONTINUOUS anyway",
+                self.command_pub.topic_name(),
                 self.steps
             );
         }
@@ -229,11 +229,11 @@ impl State {
             let command_topic = self.command_pub.topic_name();
             log_info!(
                 &self.logger,
-                "startup at {now} ms: {} publisher(s) {matched}/{}; {command_topic} subscription(s) in graph {}, matched {}; sending CONTINUOUS",
+                "startup at {now} ms: {} publisher(s) {}/{}; {command_topic} subscription(s) in graph {}, matched {matched}; sending CONTINUOUS",
                 self.status_topic,
+                self.node.count_publishers(&self.status_topic).unwrap_or(0),
                 self.steps,
-                self.node.count_subscriptions(&command_topic).unwrap_or(0),
-                self.command_pub.get_subscription_count().unwrap_or(0)
+                self.node.count_subscriptions(&command_topic).unwrap_or(0)
             );
         }
         let actions = self.scheduler.handle(Event::Startup, now);
