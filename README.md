@@ -50,7 +50,7 @@
 - `Scheduler::handle(event, now_ms) -> Vec<Action>`：唯一會改變狀態的入口。事件是 `Event::Run`（請求）、`Event::Status`（模組回報）、`Event::Tick`（時間經過）；動作依序是 `Accepted`／`Rejected`、`Command`、`Log`（一筆 action log）、`Finished`（帶 `Outcome`）
 - `Scheduler::next_deadline()`：下一個期限。每次 `handle` 後，外層依它設一次性計時器，到時送 `Tick`；固定週期送 `Tick` 也可以
 
-`now_ms` 由呼叫端提供，任何單調遞增的毫秒時鐘都可以（測試用假時鐘）；時鐘倒退不會 panic，受影響的耗時記為 0。期限在套用事件之前檢查，所以剛好在期限那一刻或之後到的回報會被忽略，請求改為逾時。呼叫端每次啟動排程器時須提供不同的 `session`。排程器以它為前綴加上流水號，確保 `request_id` 在執行期間及重啟之間都不重複。
+`now_ms` 由呼叫端提供，任何單調遞增的毫秒時鐘都可以（測試用假時鐘）；時鐘倒退不會 panic，受影響的耗時記為 0。期限在套用事件之前檢查，所以剛好在期限那一刻或之後到的回報會被忽略，請求改為逾時。呼叫端每次啟動排程器時須提供不同且非空的 `session`，排程器 node 在啟動時產生。排程器以它為前綴加上流水號，確保 `request_id` 在執行期間及重啟之間都不重複。
 
 步驟的指揮、失敗與逾時時的 SKIPPED 記錄、耗時的算法，規則見 [doc/contract.md](doc/contract.md)。
 

@@ -733,7 +733,7 @@ step.on_continuous(
 | `step` 不等於 `scheduler.step` | 忽略，不回報 |
 | `mode` 為 0 或未知值 | 回報 `FAILED`，detail `invalid mode <n>`，`duration_ms` 0 |
 | `ONCE` | 收到即回報 `STARTED`；等配對的輸入到齊（5.3）後呼叫 `on_command` 的 callback；node 呼叫 `done`／`done_with`／`failed`／`timeout` 時回報 `DONE`／`DONE`（帶 detail）／`FAILED`／`TIMEOUT`。等待輸入的時間算進 `duration_ms` |
-| `ONCE` 的輸入在 `timeout_ms` 內沒到齊 | 回報 `FAILED`，detail 依註冊順序列出缺的 port，例 `input 'in' for request r3 did not arrive`、`inputs 'image', 'depth' for request r3 did not arrive`；不呼叫 callback |
+| `ONCE` 的輸入在 `timeout_ms` 內沒到齊 | 回報 `FAILED`，detail 依註冊順序列出缺的 port，例 `input 'in' for request <request_id> did not arrive`、`inputs 'image', 'depth' for request <request_id> did not arrive`；不呼叫 callback |
 | 多個不同 `request_id` 的 `ONCE` | 各自執行、各自回報，耗時各自從自己的 `STARTED` 起算 |
 | `StepRequest` 沒呼叫 `done`／`done_with`／`failed`／`timeout` 就被丟棄 | 回報 `FAILED`，detail `dropped without result` |
 | 沒註冊 `on_command` 時收到 `ONCE` | 同上（`STARTED` 後 `FAILED dropped without result`） |
