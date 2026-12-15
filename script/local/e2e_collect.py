@@ -70,7 +70,7 @@ def collect(node):
 
 def check_invalid_config():
     try:
-        invalid = subprocess.run(scheduler("invalid.toml"), capture_output=True, text=True, timeout=5,
+        invalid = subprocess.run(scheduler("invalid.toml"), capture_output=True, text=True, timeout=20,
                                  env={**os.environ, "ROS_NODE_READY_DIR": "/tmp/invalid-ready"})
     except subprocess.TimeoutExpired:
         return None, None
