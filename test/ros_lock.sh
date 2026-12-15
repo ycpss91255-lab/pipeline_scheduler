@@ -7,8 +7,7 @@ trap 'rm -rf "$work"' EXIT
 mkdir "$work/script"
 cp -r script/local "$work/script/"
 cd "$work"
-echo "set quiet" >justfile
-cat script/local/justfile.local >>justfile
+cp script/local/justfile.local justfile
 export PATH="$PWD:$PATH"
 ln -s /bin/true docker
 ln -sf /bin/true script/local/build.sh
@@ -43,6 +42,10 @@ for ((i=0; i<250; i++)); do
   sleep 0.02
 done
 status=0
+if grep -Eiq "$reason" first.log; then
+  echo 'FAIL: first test-ros printed the waiting reason without waiting'
+  status=1
+fi
 if ! grep -Eiq "$reason" second.log; then
   echo 'FAIL: second test-ros did not explain why it was waiting'
   status=1
