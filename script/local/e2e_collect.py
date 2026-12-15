@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import subprocess
 import sys
@@ -67,11 +68,20 @@ def collect(node):
                 unknown_accepted=unknown.accepted)
 
 
-def main(path):
-    invalid = subprocess.run(scheduler("invalid.toml"), capture_output=True, text=True, timeout=30)
+def check_invalid_config():
+    try:
+        invalid = subprocess.run(scheduler("invalid.toml"), capture_output=True, text=True, timeout=5,
+                                 env={**os.environ, "ROS_NODE_READY_DIR": "/tmp/invalid-ready"})
+    except subprocess.TimeoutExpired:
+        return None, None
     match = re.search(r"refusing to start: (\d+) error", invalid.stderr + invalid.stdout)
     if not match:
         print(invalid.stderr, invalid.stdout, file=sys.stderr)
+    return invalid.returncode, int(match[1]) if match else None
+
+
+def main(path):
+    config_exit, config_errors = check_invalid_config()
     processes = [subprocess.Popen(scheduler("config.toml"))]
     try:
         end = time.monotonic() + 30
@@ -87,13 +97,17 @@ def main(path):
         actual = collect(node)
         node.destroy_node()
         rclpy.shutdown()
-        actual.update(config_exit=invalid.returncode, config_errors=int(match[1]) if match else None)
+        actual.update(config_exit=config_exit, config_errors=config_errors)
         path.write_text(json.dumps(actual))
     finally:
         for process in processes:
             process.terminate()
         for process in processes:
-            process.wait(timeout=5)
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
 
 
 if __name__ == "__main__":

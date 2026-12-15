@@ -10,6 +10,7 @@ except ImportError:
 
 def compare(expected, actual):
     passed = True
+    lines = []
 
     def check(name, got, want, tolerance=None):
         nonlocal passed
@@ -19,7 +20,7 @@ def compare(expected, actual):
             match = got is not None and abs(got - want) <= tolerance
         passed &= match
         margin = "exact" if tolerance is None else f"±{tolerance} ms"
-        print(f"{'PASS' if match else 'FAIL'} {name}: actual={got!r} expected={want!r} tolerance={margin}")
+        lines.append(f"{'PASS' if match else 'FAIL'} {name}: actual={got!r} expected={want!r} tolerance={margin}")
 
     for key in ("config_exit", "config_errors", "accepted"):
         check(key, actual[key], expected[key])
@@ -28,12 +29,18 @@ def compare(expected, actual):
         check(key, actual[key], expected[key])
     for step, duration in expected["duration_ms"].items():
         check(f"duration_ms.{step}", actual["duration_ms"].get(step), duration, expected["tolerance_ms"])
+    print(*lines, sep="\n")
     return passed
 
 
 if __name__ == "__main__":
-    expected = tomllib.loads(Path(sys.argv[1]).read_text())
-    actual = json.loads(Path(sys.argv[2]).read_text())
-    passed = compare(expected, actual)
+    try:
+        want, got = sys.argv[1:]
+        expected = tomllib.loads(Path(want).read_text())
+        actual = json.loads(Path(got).read_text())
+        passed = compare(expected, actual)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError) as error:
+        print(f"Invalid E2E input: {error}")
+        passed = False
     print("E2E PASS" if passed else "E2E FAIL")
     sys.exit(0 if passed else 1)
