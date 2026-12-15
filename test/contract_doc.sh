@@ -165,8 +165,8 @@ else
   fail "chapter 5 does not mention skipped_inputs (ONCE does not wait for those ports, input() returns None)"
 fi
 
-for doc in "$DOC" README.md; do
-  if ! names=$(grep -nPo '(?<![A-Za-z0-9_/>~])(?:/[A-Za-z0-9_]+)*/pipeline_scheduler(?:/[A-Za-z0-9_]+)*(?![A-Za-z0-9_/]|\.[A-Za-z0-9_])' "$doc"); then
+for doc in "$DOC" README.md step/README.md; do
+  if ! names=$(grep -nPo '(?<![A-Za-z0-9_/>~.}-])(?:/[A-Za-z0-9_]+)*/pipeline_scheduler(?![A-Za-z0-9_-]|(?:/[A-Za-z0-9_]+)*\.[A-Za-z0-9_])' "$doc"); then
     fail "$doc: cannot find a scheduler node or endpoint name"
   elif invalid=$(grep -vE '^[0-9]+:/vision/pipeline_scheduler(/|$)' <<<"$names"); then
     fail "$doc: expected /vision/pipeline_scheduler prefix, found $invalid"
