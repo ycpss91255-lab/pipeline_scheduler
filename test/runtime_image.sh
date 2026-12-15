@@ -32,6 +32,20 @@ else
   fail "README lacks a docker run example for the runtime image (pipeline_scheduler:runtime) and the example config path config/pipeline_scheduler.param.yaml"
 fi
 
+stage=$(awk '/^FROM / { active = ($NF == "runtime-test") } active' Dockerfile)
+for suite in ros_env node_ldd; do
+  if [[ -s test/bats/smoke/runtime-test/$suite.bats ]] \
+     && grep -Eq '^COPY +test/bats/smoke/runtime-test/? +/smoke_test/? *$' <<<"$stage" \
+     && grep -Eq '^RUN .*bats +/smoke_test/? *$' <<<"$stage"; then
+    pass "runtime-test runs $suite.bats"
+  else
+    fail "runtime-test must copy and run $suite.bats"
+  fi
+done
+if ! grep -Eq '^COPY +--from=builder +/ros-env-packages +/smoke_test/' <<<"$stage"; then
+  fail "runtime-test must include the builder's ros-env-packages list"
+fi
+
 img=$(./script/local/image.sh runtime)
 ci=$(env -u IMAGE_TAG_SUFFIX GITHUB_ACTIONS=true ./script/local/image.sh runtime)
 if [[ -z ${GITHUB_ACTIONS:-} && $img == "$ci" ]]; then
