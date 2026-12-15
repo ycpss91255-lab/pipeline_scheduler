@@ -732,7 +732,8 @@ step.on_continuous(
 | `CONTINUOUS` | 以啟動它的 `request_id` 回報 `STARTED`（G6），再呼叫 `on_continuous` 的 `start`；node 持續處理直到 `stop` |
 | 沒註冊 `on_continuous` 時收到 `CONTINUOUS` | 照樣回報 `STARTED`／`DONE`，但 node 不會做任何處理 |
 | 有 `ONCE` 還在等輸入（5.3）時收 `CONTINUOUS` | 每個等待中的 `ONCE` 依到達順序回報 `FAILED`，detail `step switched to continuous`，之後它的輸入不再觸發它、也不會逾時；然後才處理 `CONTINUOUS`（回報 `STARTED`）。已拿到輸入、node 正在執行的 `ONCE` 不受影響，照 node 的結果結束 |
-| `CONTINUOUS` 執行中再收 `CONTINUOUS` | 依序：`stop(舊 request_id)`、舊的回報 `DONE`、新的回報 `STARTED`、`start(新的)` |
+| `CONTINUOUS` 執行中再收相同 `request_id` 的 `CONTINUOUS` | 所有 realtime 步驟都要忽略這則指令，不呼叫 `stop` 或 `start`，不回報任何 `StepStatus` |
+| `CONTINUOUS` 執行中再收不同 `request_id` 的 `CONTINUOUS` | 依序：`stop(舊 request_id)`、舊的回報 `DONE`、新的回報 `STARTED`、`start(新的)` |
 | `CONTINUOUS` 執行中收 `ONCE` | 該 `ONCE` 回報 `FAILED`，detail `step is running continuously`；持續模式不受影響 |
 | `CONTINUOUS` 執行中收 `STOP` | 呼叫 `stop`，再回報 `DONE`（耗時從 `STARTED` 起算） |
 | `CONTINUOUS` 執行中 node 自己處理出錯 | **不回報 `FAILED`**，持續模式繼續；node 自行寫 log（ROS logging）。持續模式只在 `STOP` 或新的 `CONTINUOUS` 時以 `DONE` 結束 |
