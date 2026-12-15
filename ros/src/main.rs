@@ -61,6 +61,12 @@ impl State {
         for action in actions {
             match action {
                 Action::Command { .. } => self.publish_command(action),
+                Action::WarnContinuousRetry { step, resends } => {
+                    log_warn!(
+                        &self.logger,
+                        "step '{step}' has not reported status after {resends} CONTINUOUS retries"
+                    );
+                }
                 Action::Log(record) => self.record(record),
                 Action::Finished {
                     request_id,
