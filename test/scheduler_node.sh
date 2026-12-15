@@ -138,6 +138,61 @@ if [[ -e $READY ]]; then
 fi
 
 params_file "$T/ok.yaml" "[\"$FIX/chain.toml\", \"$FIX/slow.toml\"]"
+
+check_shutdown() {
+  local sig=$1 phase=$2 pid rc=0 failure=""
+  local log="$T/$phase-$sig.err" gate="$T/spin-$sig"
+  local -a preload=()
+  rm -f "$READY" "$gate"
+  if [[ $phase == before ]]; then
+    preload=(LD_PRELOAD="$T/pre_spin_signal.so" TEST_READY_FILE="$READY" TEST_SIGNAL="$sig" TEST_ALLOW_SPIN="$gate")
+  fi
+  env "${preload[@]}" "$BIN" --ros-args -r __ns:=$NS --params-file "$T/ok.yaml" 2>"$log" &
+  pid=$!
+  if ! wait_for 30 test -s "$READY"; then
+    failure="no ready file"
+  elif [[ $phase == before ]]; then
+    if wait_for 5 grep -q "raised SIG$sig before spin" "$log"; then
+      sleep 1
+      touch "$gate" && wait_for 5 grep -q "returning from rename" "$log" || failure="spin gate did not open"
+    else
+      failure="signal hook did not run"
+    fi
+  elif probe run "$SCHED" unknown; then
+    kill -s "$sig" "$pid" || failure="signal delivery failed"
+  else
+    failure="scheduler did not answer Run"
+  fi
+  if [[ -z $failure ]] && ! wait_for 10 exited "$pid"; then
+    failure="scheduler still running after 10 s"
+  fi
+  if [[ -n $failure ]]; then
+    fail "SIG$sig $phase spin: $failure"
+    tail -5 "$log"
+    kill -KILL "$pid" 2>/dev/null
+    wait "$pid" 2>/dev/null
+  else
+    wait "$pid" || rc=$?
+    if [[ $rc == 0 && ! -e $READY ]]; then
+      pass "SIG$sig $phase spin: exit 0 and ready file removed"
+    else
+      fail "SIG$sig $phase spin: expected exit 0 and ready file removed (exit $rc)"
+    fi
+  fi
+  rm -f "$READY"
+}
+
+exited() { ! kill -0 "$1" 2>/dev/null; }
+
+if cc -shared -fPIC -o "$T/pre_spin_signal.so" test/fixtures/pre_spin_signal.c -ldl; then
+  check_shutdown INT before
+  check_shutdown TERM before
+else
+  fail "build pre_spin_signal.so"
+fi
+check_shutdown INT during
+check_shutdown TERM during
+
 start_node "$T/ok.yaml" "$T/node.err"
 node_started=$SECONDS
 if ! wait_for 30 test -f "$READY"; then

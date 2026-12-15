@@ -1,5 +1,5 @@
 ARG BASE_IMAGE="ubuntu:24.04"
-ARG RUNTIME_BASE_IMAGE="ros:humble-ros-core"
+ARG RUNTIME_IMAGE="ros:humble-ros-core"
 ARG TEST_TOOLS_IMAGE
 
 # hadolint ignore=DL3006
@@ -236,11 +236,13 @@ RUN set +u && \
     install -D -m 0755 /build_ws/target/release/pipeline_scheduler \
         /build_ws/install/lib/pipeline_scheduler/pipeline_scheduler
 
+RUN awk '/^pub mod / {print $3}' target/release/build/ros-env-*/out/interfaces.rs | sort -u > /ros-env-packages
+
 # hadolint ignore=DL3006
-FROM ${RUNTIME_BASE_IMAGE} AS runtime-base
+FROM ${RUNTIME_IMAGE} AS runtime
 
 ARG DEBIAN_FRONTEND=noninteractive
-ARG RUNTIME_BASE_IMAGE
+ARG RUNTIME_IMAGE
 ARG BASE_IMAGE_DIGEST=""
 
 COPY --chmod=0755 .base/dist/script/docker/build/apt-retry.sh /usr/local/libexec/base/apt-retry.sh
@@ -254,11 +256,11 @@ RUN /usr/local/libexec/base/apt-retry.sh 4 15 -- apt-get install -y --no-install
     rm -rf /var/lib/apt/lists/* && \
     mkdir -p /usr/local/share/base && \
     _ref_digest=""; \
-    case "${RUNTIME_BASE_IMAGE}" in \
-      *@sha256:*) _ref_digest="sha256:${RUNTIME_BASE_IMAGE##*@sha256:}" ;; \
+    case "${RUNTIME_IMAGE}" in \
+      *@sha256:*) _ref_digest="sha256:${RUNTIME_IMAGE##*@sha256:}" ;; \
     esac; \
     { \
-      echo "base_image_ref=${RUNTIME_BASE_IMAGE}"; \
+      echo "base_image_ref=${RUNTIME_IMAGE}"; \
       if [ -n "${_ref_digest}" ]; then \
         echo "base_image_pin=digest"; \
       else \
@@ -269,10 +271,8 @@ RUN /usr/local/libexec/base/apt-retry.sh 4 15 -- apt-get install -y --no-install
     } > /usr/local/share/base/base-image.env && \
     dpkg-query -W > /usr/local/share/base/packages.txt
 
-LABEL org.opencontainers.image.base.name="${RUNTIME_BASE_IMAGE}" \
+LABEL org.opencontainers.image.base.name="${RUNTIME_IMAGE}" \
       org.opencontainers.image.base.digest="${BASE_IMAGE_DIGEST}"
-
-FROM runtime-base AS runtime
 
 ARG USER_NAME="user"
 ARG USER_GROUP="user"
@@ -298,6 +298,14 @@ CMD ["bash"]
 
 FROM runtime AS runtime-test
 
-COPY .base/dist/test/bats/smoke/smoke.sh /usr/local/lib/base/smoke.sh
-ARG RUNTIME_SMOKE_CMD='set +u && source "/opt/ros/${ROS_DISTRO}/setup.bash" && source /opt/pipeline_scheduler/install/setup.bash && bash /usr/local/lib/base/smoke.sh /opt/pipeline_scheduler/install/lib && ! ldd "$(command -v pipeline_scheduler)" | grep "not found"'
-RUN bash -c "${RUNTIME_SMOKE_CMD}"
+COPY --from=test-tools-stage /opt/bats /opt/bats
+COPY --from=test-tools-stage /usr/lib/bats /usr/lib/bats
+ENV PATH="/opt/bats/bin:${PATH}" BATS_LIB_PATH="/usr/lib/bats"
+
+COPY .base/dist/test/bats/smoke/shared/       /smoke_test/
+COPY .base/dist/test/bats/smoke/runtime-test/ /smoke_test/
+COPY test/bats/smoke/runtime-test/            /smoke_test/
+COPY --from=builder /ros-env-packages         /smoke_test/
+
+SHELL ["/bin/bash", "-eo", "pipefail", "-c"]
+RUN source /entrypoint.sh && bats /smoke_test/
