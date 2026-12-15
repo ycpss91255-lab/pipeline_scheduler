@@ -36,8 +36,10 @@ start() {
 }
 
 show_logs() {
-  for n in scheduler fake_a fake_b; do
-    echo "--- $n log (tail)"; tail -15 "$OUT/$n.log" 2>/dev/null
+  local f
+  for f in "$OUT"/scheduler.log "$OUT"/scheduler_restart*.log "$OUT"/fake_a.log "$OUT"/fake_b.log; do
+    [[ -f $f ]] || continue
+    echo "--- $(basename "$f" .log) log (tail)"; tail -15 "$f"
   done
 }
 
@@ -70,9 +72,13 @@ cat >"$OUT/scheduler.yaml" <<EOF
     scheduler:
       tick_ms: 50
 EOF
+sched_starts=0
 start_scheduler() {
+  local name=scheduler
+  ((sched_starts > 0)) && name=scheduler_restart$sched_starts
+  sched_starts=$((sched_starts + 1))
   rm -f "$READY"
-  start scheduler "$BIN/pipeline_scheduler" --ros-args -r __ns:=/e2e --params-file "$OUT/scheduler.yaml" \
+  start "$name" "$BIN/pipeline_scheduler" --ros-args -r __ns:=/e2e --params-file "$OUT/scheduler.yaml" \
     --log-level "e2e.pipeline_scheduler:=${SCHED_LOG_LEVEL:-info}"
   end=$((SECONDS + 30))
   until [[ -f $READY ]] || ((SECONDS >= end)); do sleep 0.2; done
