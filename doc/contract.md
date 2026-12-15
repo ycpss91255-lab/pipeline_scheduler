@@ -116,7 +116,7 @@ skipped_inputs: []
 | `step` | `string` | 步驟名稱 |
 | `state` | `uint8` | `STARTED=1`、`DONE=2`、`FAILED=3`、`TIMEOUT=4`、`SKIPPED=5`；`0`＝未設定（無效訊息） |
 | `detail` | `string` | `FAILED`／`TIMEOUT`／`SKIPPED` 時寫明原因；`DONE` 時可列出被跳過的項目（模組部分項目失敗時跳過它們、其餘照樣輸出，仍回報 `DONE`）。realtime 步驟停止重送時，由排程器在 action log 的 `detail` 開頭加上 `resends=<N>`（見 1.2）。其他情況可留空 |
-| `duration_ms` | `uint32` | 從 `STARTED` 到這次回報的耗時；`STARTED` 時為 0 |
+| `duration_ms` | `uint32` | 從 `STARTED` 到這次回報的耗時；`STARTED` 時為 0。action log 中沒收到 `STARTED` 的 realtime 步驟，從第一次送出指令起算（見 1.2） |
 | `stamp` | `builtin_interfaces/Time` | 回報時間 |
 
 請求是否逾時（`TIMEOUT`）由排程器依 `timeout_ms` 判定。
