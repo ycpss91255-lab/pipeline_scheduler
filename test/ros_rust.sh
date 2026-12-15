@@ -71,6 +71,12 @@ else
   fail "end-to-end (test/ros_e2e.sh)"
 fi
 
+if cargo test --manifest-path ros/Cargo.toml --target-dir "$WS/target" --test shutdown_signals; then
+  pass "cargo test (shutdown_signals)"
+else
+  fail "cargo test (shutdown_signals)"
+fi
+
 if bash test/scheduler_node.sh; then
   pass "scheduler node (ros/)"
 else
