@@ -64,7 +64,7 @@ port 都經由 `StepNode` 建立，參數是 port 名稱、第 1–3 層的 topi
 
 ## 持續執行（CONTINUOUS）
 
-`on_continuous(start, stop)`：套件送出 `STARTED` 後呼叫 `start(ContinuousStart)`（含 `request_id`、`params`），node 持續處理到 `stop(request_id)`；`stop` 在 `STOP`，或新的 `CONTINUOUS` 取代它時呼叫（先 `stop(舊)` 再 `start(新)`），之後套件回報 `DONE`。持續模式中 node 自己的錯誤不回報為狀態，由 node 自行寫 log。
+`on_continuous(start, stop)`：套件送出 `STARTED` 後呼叫 `start(ContinuousStart)`（含 `request_id`、`params`），node 持續處理到 `stop(request_id)`；`stop` 在 `STOP`，或不同 `request_id` 的 `CONTINUOUS` 取代它時呼叫（先 `stop(舊)` 再 `start(新)`），之後套件回報 `DONE`。相同 `request_id` 的 `CONTINUOUS` 重送時忽略。持續模式中 node 自己的錯誤不回報為狀態，由 node 自行寫 log。
 
 ## 不經 `StepNode` 使用
 

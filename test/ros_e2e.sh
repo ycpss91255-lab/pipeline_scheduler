@@ -84,6 +84,13 @@ else
   done
 fi
 
+hooks=$(grep -E '^(start|stop) r-repeat$' "$OUT/step_node.log")
+if [[ $hooks == $'start r-repeat\nstop r-repeat' ]]; then
+  pass "repeated CONTINUOUS triggers no extra hooks"
+else
+  fail "repeated CONTINUOUS triggers unexpected hooks: ${hooks:-none}"
+fi
+
 if (( fails > 0 )); then
   echo "ros_e2e: $fails check(s) failed"
   exit 1

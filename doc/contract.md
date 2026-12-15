@@ -74,6 +74,8 @@ ros2 service call /pipeline_scheduler/run pipeline_scheduler_msgs/srv/Run \
 | `timeout_ms` | `uint32` | 這一步允許的時間（毫秒）＝ min(該步 `timeout_ms`（有寫時）, 請求剩餘時間＝期限 − 送出當下)，由排程器在送出指令時計算；排程器送出的值一定大於 0（到期限時請求先判逾時，不再送指令），超過 `uint32` 上限時取上限。`ONCE` 等待輸入配對最多這麼久（見 5.3）；`0`＝不等待（輸入已到齊就執行，否則立即 `FAILED`）。`CONTINUOUS`／`STOP` 不使用 |
 | `skipped_inputs` | `string[]` | 這次不會送達的輸入 port（分支匯合時，未被選到的分支步驟所接的輸入）；模組不等這些 port，直接用其餘輸入執行。空陣列＝所有輸入都會送達 |
 
+所有 realtime 步驟收到與目前持續模式相同 `request_id` 的 `CONTINUOUS` 時，都要忽略這則指令（見 5.2）。
+
 ```text
 # msg/StepCommand.msg
 # mode: 0 = unset (treated as an invalid message).
@@ -732,10 +734,11 @@ step.on_continuous(
 | `CONTINUOUS` | 以啟動它的 `request_id` 回報 `STARTED`（G6），再呼叫 `on_continuous` 的 `start`；node 持續處理直到 `stop` |
 | 沒註冊 `on_continuous` 時收到 `CONTINUOUS` | 照樣回報 `STARTED`／`DONE`，但 node 不會做任何處理 |
 | 有 `ONCE` 還在等輸入（5.3）時收 `CONTINUOUS` | 每個等待中的 `ONCE` 依到達順序回報 `FAILED`，detail `step switched to continuous`，之後它的輸入不再觸發它、也不會逾時；然後才處理 `CONTINUOUS`（回報 `STARTED`）。已拿到輸入、node 正在執行的 `ONCE` 不受影響，照 node 的結果結束 |
-| `CONTINUOUS` 執行中再收 `CONTINUOUS` | 依序：`stop(舊 request_id)`、舊的回報 `DONE`、新的回報 `STARTED`、`start(新的)` |
+| `CONTINUOUS` 執行中再收相同 `request_id` 的 `CONTINUOUS` | 所有 realtime 步驟都要忽略這則指令，不呼叫 `stop` 或 `start`，不回報任何 `StepStatus` |
+| `CONTINUOUS` 執行中再收不同 `request_id` 的 `CONTINUOUS` | 依序：`stop(舊 request_id)`、舊的回報 `DONE`、新的回報 `STARTED`、`start(新的)` |
 | `CONTINUOUS` 執行中收 `ONCE` | 該 `ONCE` 回報 `FAILED`，detail `step is running continuously`；持續模式不受影響 |
 | `CONTINUOUS` 執行中收 `STOP` | 呼叫 `stop`，再回報 `DONE`（耗時從 `STARTED` 起算） |
-| `CONTINUOUS` 執行中 node 自己處理出錯 | **不回報 `FAILED`**，持續模式繼續；node 自行寫 log（ROS logging）。持續模式只在 `STOP` 或新的 `CONTINUOUS` 時以 `DONE` 結束 |
+| `CONTINUOUS` 執行中 node 自己處理出錯 | **不回報 `FAILED`**，持續模式繼續；node 自行寫 log（ROS logging）。持續模式只在 `STOP` 或不同 `request_id` 的 `CONTINUOUS` 時以 `DONE` 結束 |
 | 閒置或只有 `ONCE` 執行中收 `STOP` | 忽略；等待輸入中的 `ONCE` 不會被取消，輸入到齊後照常執行 |
 
 狀態（`StepStatus`）：`duration_ms` 取整毫秒；時鐘倒退時為 0；超過 `uint32` 上限時取上限。`stamp` 是 node 的 ROS 時鐘。`failed`、`timeout` 的原因為空字串時，detail 分別填 `failed`、`timeout`。`done_with(detail)` 回報 `DONE`，detail 為該字串（例 `skipped: x`）；空字串與 `done()` 相同（detail 空）。排程器把 `DONE` 的 detail 原樣記進 action log。

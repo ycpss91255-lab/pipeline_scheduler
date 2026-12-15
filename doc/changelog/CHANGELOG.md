@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Changed
+- 持續模式中重複收到相同 `request_id` 的 `CONTINUOUS` 時，忽略指令，不重啟也不回報 `StepStatus`。所有 realtime 模組都要遵守這項冪等規則，包括未使用整合套件的模組（#62）
+
 ## [v0.2.0-rc2] - 2026-12-14
 
 預發布，測試用，不是正式版。

@@ -287,6 +287,22 @@ fn stop_reports_done_for_the_continuous_request_then_stops() {
 }
 
 #[test]
+fn repeated_continuous_with_the_same_request_id_is_ignored() {
+    let mut d = Dispatcher::new("seg_a");
+    let run = cmd("r-7", "seg_a", 2, vec![]);
+    d.on_command(run.clone(), T0);
+    let h = d.on_command(run, T0 + ms(100));
+    assert_eq!(h.action, Action::Ignore);
+    assert!(h.statuses.is_empty());
+    assert_eq!(d.continuous_request(), Some("r-7"));
+    let stop = d.on_command(cmd("r-7", "seg_a", 3, vec![]), T0 + ms(150));
+    assert_eq!(
+        stop.statuses,
+        vec![status("r-7", State::Done, "", 150, T0 + ms(150))]
+    );
+}
+
+#[test]
 fn continuous_again_restarts_under_the_new_request_id() {
     let mut d = Dispatcher::new("seg_a");
     d.on_command(cmd("r-7", "seg_a", 2, vec![]), T0);

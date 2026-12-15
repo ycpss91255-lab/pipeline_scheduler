@@ -103,6 +103,18 @@ for acc in step scheduler_node wiring_enabled input_buffer; do
   fi
 done
 
+if section_text '^### 5\.2' | awk -F '|' '
+  $2 ~ /CONTINUOUS/ && $2 ~ /request_id/ {
+    if ($2 ~ /相同|同一/ && $3 ~ /忽略/ && $3 ~ /不呼叫/ &&
+        $3 ~ /stop/ && $3 ~ /start/ && $3 ~ /不回報.*StepStatus/) same = 1
+    if ($2 ~ /不同/ && $3 ~ /stop.*DONE.*STARTED.*start/) different = 1
+  }
+  END { exit !(same && different) }'; then
+  pass "5.2 ignores repeated CONTINUOUS with the same request_id and restarts only for a different request_id"
+else
+  fail "5.2 must ignore same-request_id CONTINUOUS without hooks or StepStatus and restart only for a different request_id"
+fi
+
 ch3=$(section_text '^## 3\.')
 for key in select_by default_branch branch; do
   if grep -qE "^\| *[^|]*\| *\`${key}\` *\|" <<<"$ch3"; then
