@@ -10,7 +10,7 @@ fn accepted_then_skipped_logs_then_commands() {
     assert_eq!(
         out[0],
         Action::Accepted {
-            request_id: "r1".into()
+            request_id: "s-r1".into()
         },
         "{out:?}"
     );
@@ -44,10 +44,10 @@ fn zero_deadline_is_not_an_immediate_timeout() {
         out,
         vec![
             Action::Accepted {
-                request_id: "r1".into()
+                request_id: "s-r1".into()
             },
             Action::Command {
-                request_id: "r1".into(),
+                request_id: "s-r1".into(),
                 step: "a".into(),
                 mode: Mode::Once,
                 params: vec![],
@@ -56,5 +56,5 @@ fn zero_deadline_is_not_an_immediate_timeout() {
             },
         ]
     );
-    assert!(finished_in(&s.handle(status("r1", "a", StepState::Done), 600), "r1").is_empty());
+    assert!(finished_in(&s.handle(status("s-r1", "a", StepState::Done), 600), "s-r1").is_empty());
 }

@@ -82,12 +82,13 @@ struct ContinuousStep {
 pub struct Scheduler {
     pipelines: Vec<Pipeline>,
     requests: HashMap<String, Request>,
+    session: String,
     accepted: u64,
     continuous: Vec<ContinuousStep>,
 }
 
 impl Scheduler {
-    pub fn new(pipelines: Vec<Pipeline>) -> Result<Self, Vec<PipelineError>> {
+    pub fn new(pipelines: Vec<Pipeline>, session: &str) -> Result<Self, Vec<PipelineError>> {
         let mut errors = Vec::new();
         let mut seen = BTreeSet::new();
         let mut reported = BTreeSet::new();
@@ -121,6 +122,7 @@ impl Scheduler {
         Ok(Scheduler {
             pipelines,
             requests: HashMap::new(),
+            session: session.to_owned(),
             accepted: 0,
             continuous: Vec::new(),
         })
@@ -277,7 +279,7 @@ impl Scheduler {
             }
         }
         self.accepted += 1;
-        let id = format!("r{}", self.accepted);
+        let id = format!("{}-r{}", self.session, self.accepted);
         out.push(Action::Accepted {
             request_id: id.clone(),
         });

@@ -157,7 +157,7 @@ fn run(params: &[(&str, &str)]) -> Event {
 
 fn done(step: &str) -> Event {
     Event::Status(StepStatus {
-        request_id: "r1".into(),
+        request_id: "s-r1".into(),
         step: step.into(),
         state: StepState::Done,
         detail: String::new(),
@@ -165,7 +165,7 @@ fn done(step: &str) -> Event {
 }
 
 fn cmp_skipped_inputs(params: &[(&str, &str)]) -> Vec<String> {
-    let mut s = Scheduler::new(vec![plan().to_pipeline()]).expect("valid pipeline");
+    let mut s = Scheduler::new(vec![plan().to_pipeline()], "s").expect("valid pipeline");
     let mut all = s.handle(run(params), 0);
     all.extend(s.handle(done("src"), 1));
     for seg in ["seg_box", "seg_point"] {
@@ -190,7 +190,7 @@ fn config_wires_reach_the_step_command_as_skipped_inputs() {
 #[test]
 fn step_command_carries_skipped_inputs() {
     let action = Action::Command {
-        request_id: "r1".into(),
+        request_id: "s-r1".into(),
         step: "cmp".into(),
         mode: Mode::Once,
         params: vec![],
@@ -206,7 +206,7 @@ fn step_command_carries_skipped_inputs() {
 #[test]
 fn step_command_without_skipped_ports_has_empty_skipped_inputs() {
     let action = Action::Command {
-        request_id: "r1".into(),
+        request_id: "s-r1".into(),
         step: "src".into(),
         mode: Mode::Once,
         params: vec![],

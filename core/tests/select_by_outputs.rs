@@ -85,8 +85,8 @@ fn output_of_selected_branch_runs_as_usual() {
     assert!(rejections(&out).is_empty(), "{out:?}");
     accepted_id(&out);
     h.advance_to(1000);
-    assert_eq!(h.commands("r1"), vec!["src", "seg_point"]);
-    assert_eq!(h.finished("r1"), vec![Outcome::Completed]);
+    assert_eq!(h.commands("s-r1"), vec!["src", "seg_point"]);
+    assert_eq!(h.finished("s-r1"), vec![Outcome::Completed]);
 }
 
 #[test]
@@ -96,8 +96,8 @@ fn output_of_default_branch_runs_as_usual_when_key_is_missing() {
     assert!(rejections(&out).is_empty(), "{out:?}");
     accepted_id(&out);
     h.advance_to(1000);
-    assert_eq!(h.commands("r1"), vec!["src", "seg_box"]);
-    assert_eq!(h.finished("r1"), vec![Outcome::Completed]);
+    assert_eq!(h.commands("s-r1"), vec!["src", "seg_box"]);
+    assert_eq!(h.finished("s-r1"), vec![Outcome::Completed]);
 }
 
 #[test]
@@ -109,7 +109,7 @@ fn outputs_outside_any_branch_run_as_usual() {
         accepted_id(&out);
         h.advance_to(1000);
         assert_eq!(
-            h.finished("r1"),
+            h.finished("s-r1"),
             vec![Outcome::Completed],
             "params={params:?}"
         );

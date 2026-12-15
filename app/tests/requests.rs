@@ -37,16 +37,16 @@ fn log(id: &str) -> Action {
 
 #[test]
 fn unknown_request_has_no_pipeline() {
-    assert_eq!(RequestPipelines::default().pipeline_of("r1"), None);
+    assert_eq!(RequestPipelines::default().pipeline_of("s-r1"), None);
 }
 
 #[test]
 fn accepted_run_is_remembered() {
     let mut r = RequestPipelines::default();
-    r.on_run("vis", &[accepted("r1"), command("r1")]);
-    r.on_run("other", &[accepted("r2")]);
-    assert_eq!(r.pipeline_of("r1"), Some("vis"));
-    assert_eq!(r.pipeline_of("r2"), Some("other"));
+    r.on_run("vis", &[accepted("s-r1"), command("s-r1")]);
+    r.on_run("other", &[accepted("s-r2")]);
+    assert_eq!(r.pipeline_of("s-r1"), Some("vis"));
+    assert_eq!(r.pipeline_of("s-r2"), Some("other"));
 }
 
 #[test]
@@ -64,32 +64,32 @@ fn rejected_run_is_not_remembered() {
 #[test]
 fn finished_request_is_forgotten() {
     let mut r = RequestPipelines::default();
-    r.on_run("vis", &[accepted("r1")]);
-    r.on_run("vis", &[accepted("r2")]);
-    let batch = [log("r1"), finished("r1")];
-    assert_eq!(r.pipeline_of("r1"), Some("vis"));
+    r.on_run("vis", &[accepted("s-r1")]);
+    r.on_run("vis", &[accepted("s-r2")]);
+    let batch = [log("s-r1"), finished("s-r1")];
+    assert_eq!(r.pipeline_of("s-r1"), Some("vis"));
     r.forget_finished(&batch);
-    assert_eq!(r.pipeline_of("r1"), None);
-    assert_eq!(r.pipeline_of("r2"), Some("vis"));
+    assert_eq!(r.pipeline_of("s-r1"), None);
+    assert_eq!(r.pipeline_of("s-r2"), Some("vis"));
     assert_eq!(r.len(), 1);
 }
 
 #[test]
 fn actions_without_finished_forget_nothing() {
     let mut r = RequestPipelines::default();
-    r.on_run("vis", &[accepted("r1")]);
-    r.forget_finished(&[log("r1"), command("r1")]);
-    assert_eq!(r.pipeline_of("r1"), Some("vis"));
+    r.on_run("vis", &[accepted("s-r1")]);
+    r.forget_finished(&[log("s-r1"), command("s-r1")]);
+    assert_eq!(r.pipeline_of("s-r1"), Some("vis"));
 }
 
 #[test]
 fn several_finished_in_one_batch_are_all_forgotten() {
     let mut r = RequestPipelines::default();
-    for id in ["r1", "r2", "r3"] {
+    for id in ["s-r1", "s-r2", "s-r3"] {
         r.on_run("vis", &[accepted(id)]);
     }
-    r.forget_finished(&[finished("r1"), log("r2"), finished("r3")]);
-    assert_eq!(r.pipeline_of("r1"), None);
-    assert_eq!(r.pipeline_of("r2"), Some("vis"));
-    assert_eq!(r.pipeline_of("r3"), None);
+    r.forget_finished(&[finished("s-r1"), log("s-r2"), finished("s-r3")]);
+    assert_eq!(r.pipeline_of("s-r1"), None);
+    assert_eq!(r.pipeline_of("s-r2"), Some("vis"));
+    assert_eq!(r.pipeline_of("s-r3"), None);
 }

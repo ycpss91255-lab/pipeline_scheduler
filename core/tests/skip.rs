@@ -19,21 +19,21 @@ fn unneeded_step_is_skipped_and_request_completes() {
     h.advance_to(1000);
 
     assert_eq!(
-        h.command_count("r1", "depth"),
+        h.command_count("s-r1", "depth"),
         0,
         "depth is not needed for 2d"
     );
-    let log = h.log("r1");
+    let log = h.log("s-r1");
     let depth: Vec<_> = log.iter().filter(|r| r.step == "depth").collect();
     assert_eq!(depth.len(), 1);
     assert_eq!(depth[0].state, StepState::Skipped);
     for step in ["src", "seg_a", "seg_b", "cmp"] {
-        assert_eq!(h.command_count("r1", step), 1, "{step} is needed for 2d");
+        assert_eq!(h.command_count("s-r1", step), 1, "{step} is needed for 2d");
         assert!(log
             .iter()
             .any(|r| r.step == step && r.state == StepState::Done));
     }
-    assert_eq!(h.finished("r1"), vec![Outcome::Completed]);
+    assert_eq!(h.finished("s-r1"), vec![Outcome::Completed]);
 }
 
 #[test]
@@ -43,16 +43,16 @@ fn only_3d_skips_the_2d_branch() {
     h.advance_to(1000);
 
     for step in ["seg_b", "cmp"] {
-        assert_eq!(h.command_count("r1", step), 0, "{step} not needed for 3d");
+        assert_eq!(h.command_count("s-r1", step), 0, "{step} not needed for 3d");
         assert!(h
-            .log("r1")
+            .log("s-r1")
             .iter()
             .any(|r| r.step == step && r.state == StepState::Skipped));
     }
     for step in ["src", "seg_a", "depth"] {
-        assert_eq!(h.command_count("r1", step), 1);
+        assert_eq!(h.command_count("s-r1", step), 1);
     }
-    assert_eq!(h.finished("r1"), vec![Outcome::Completed]);
+    assert_eq!(h.finished("s-r1"), vec![Outcome::Completed]);
 }
 
 #[test]
@@ -63,13 +63,13 @@ fn empty_outputs_runs_everything() {
 
     for step in ["src", "seg_a", "seg_b", "cmp", "depth"] {
         assert_eq!(
-            h.command_count("r1", step),
+            h.command_count("s-r1", step),
             1,
             "{step} must run when outputs is empty"
         );
     }
-    assert!(h.log("r1").iter().all(|r| r.state != StepState::Skipped));
-    assert_eq!(h.finished("r1"), vec![Outcome::Completed]);
+    assert!(h.log("s-r1").iter().all(|r| r.state != StepState::Skipped));
+    assert_eq!(h.finished("s-r1"), vec![Outcome::Completed]);
 }
 
 #[test]

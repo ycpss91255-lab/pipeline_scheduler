@@ -82,7 +82,7 @@ from = "seg.mask"
 fn scheduler_from(config: &str) -> Scheduler {
     let config = PipelineConfig::from_toml_str(config).expect("config.toml");
     let pipeline = PipelinePlan::from_config(&config, &modules()).to_pipeline();
-    Scheduler::new(vec![pipeline]).expect("valid pipeline")
+    Scheduler::new(vec![pipeline], "s").expect("valid pipeline")
 }
 
 fn scheduler() -> Scheduler {
@@ -209,7 +209,7 @@ fn run_does_not_command_or_wait_for_the_realtime_step() {
     assert_eq!(
         out[0],
         Action::Accepted {
-            request_id: "r1".into()
+            request_id: "s-r1".into()
         }
     );
     let steps: Vec<String> = commands(&out).into_iter().map(|c| c.step).collect();
@@ -219,11 +219,11 @@ fn run_does_not_command_or_wait_for_the_realtime_step() {
             .any(|a| matches!(a, Action::Log(r) if r.step == "cam")),
         "the realtime step is not part of the request: {out:?}"
     );
-    s.handle(status("r1", "seg", StepState::Started), 2);
-    let out = s.handle(status("r1", "seg", StepState::Done), 3);
+    s.handle(status("s-r1", "seg", StepState::Started), 2);
+    let out = s.handle(status("s-r1", "seg", StepState::Done), 3);
     assert!(
         out.contains(&Action::Finished {
-            request_id: "r1".into(),
+            request_id: "s-r1".into(),
             outcome: Outcome::Completed
         }),
         "{out:?}"

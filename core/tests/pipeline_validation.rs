@@ -1,7 +1,7 @@
 use pipeline_scheduler_core::{Pipeline, PipelineError, Scheduler, StepOpts};
 
 fn errors(p: Pipeline) -> Vec<PipelineError> {
-    match Scheduler::new(vec![p]) {
+    match Scheduler::new(vec![p], "s") {
         Ok(_) => panic!("invalid pipeline must not build a scheduler"),
         Err(e) => e,
     }
@@ -13,12 +13,19 @@ fn pl() -> Pipeline {
 
 #[test]
 fn valid_pipelines_build() {
-    assert!(Scheduler::new(vec![pl()]).is_ok());
-    assert!(Scheduler::new(vec![pl().step("a", &[]).step("b", &["a"])]).is_ok());
-    assert!(Scheduler::new(vec![pl().step("b", &["a"]).step("a", &[]).output("o", "b")]).is_ok());
-    assert!(Scheduler::new(vec![pl()
-        .step_with("a", &[], StepOpts::new().timeout_ms(50).accepts(&["level"]))
-        .step("b", &["a"])])
+    assert!(Scheduler::new(vec![pl()], "s").is_ok());
+    assert!(Scheduler::new(vec![pl().step("a", &[]).step("b", &["a"])], "s").is_ok());
+    assert!(Scheduler::new(
+        vec![pl().step("b", &["a"]).step("a", &[]).output("o", "b")],
+        "s"
+    )
+    .is_ok());
+    assert!(Scheduler::new(
+        vec![pl()
+            .step_with("a", &[], StepOpts::new().timeout_ms(50).accepts(&["level"]))
+            .step("b", &["a"])],
+        "s"
+    )
     .is_ok());
 }
 
@@ -30,19 +37,22 @@ fn several_pipelines_build() {
     let b = Pipeline::new("set_b", 500)
         .step("cam", &[])
         .step("seg_b", &["cam"]);
-    assert!(Scheduler::new(vec![a, b]).is_ok());
+    assert!(Scheduler::new(vec![a, b], "s").is_ok());
 }
 
 #[test]
 fn step_name_shared_across_pipelines_is_an_error() {
-    let e = match Scheduler::new(vec![
-        Pipeline::new("set_a", 1000)
-            .step("src", &[])
-            .step("seg_a", &["src"]),
-        Pipeline::new("set_b", 500)
-            .step("src", &[])
-            .step("seg_b", &["src"]),
-    ]) {
+    let e = match Scheduler::new(
+        vec![
+            Pipeline::new("set_a", 1000)
+                .step("src", &[])
+                .step("seg_a", &["src"]),
+            Pipeline::new("set_b", 500)
+                .step("src", &[])
+                .step("seg_b", &["src"]),
+        ],
+        "s",
+    ) {
         Ok(_) => panic!("a step name used by two pipelines must not build"),
         Err(e) => e,
     };
@@ -63,7 +73,7 @@ fn step_name_shared_across_pipelines_is_an_error() {
 #[test]
 fn duplicate_pipeline_name() {
     let dup = || Pipeline::new("set_a", 1000).step("a", &[]);
-    let e = match Scheduler::new(vec![dup(), dup()]) {
+    let e = match Scheduler::new(vec![dup(), dup()], "s") {
         Ok(_) => panic!("two pipelines named set_a must not build"),
         Err(e) => e,
     };
@@ -206,7 +216,7 @@ fn all_errors_reported_at_once() {
 
 #[test]
 fn zero_pipeline_timeout_is_an_error() {
-    let e = match Scheduler::new(vec![Pipeline::new("vis", 0).step("a", &[])]) {
+    let e = match Scheduler::new(vec![Pipeline::new("vis", 0).step("a", &[])], "s") {
         Ok(_) => panic!("timeout_ms = 0 must not build"),
         Err(e) => e,
     };
@@ -238,10 +248,13 @@ fn zero_step_timeout_is_an_error() {
 
 #[test]
 fn errors_from_several_pipelines_each_name_theirs() {
-    let e = match Scheduler::new(vec![
-        Pipeline::new("set_a", 1000).step("a", &["ghost"]),
-        Pipeline::new("set_b", 1000).step("b", &["b"]),
-    ]) {
+    let e = match Scheduler::new(
+        vec![
+            Pipeline::new("set_a", 1000).step("a", &["ghost"]),
+            Pipeline::new("set_b", 1000).step("b", &["b"]),
+        ],
+        "s",
+    ) {
         Ok(_) => panic!("invalid pipelines must not build"),
         Err(e) => e,
     };

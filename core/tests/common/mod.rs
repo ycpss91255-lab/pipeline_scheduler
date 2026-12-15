@@ -53,7 +53,7 @@ pub fn failed(request_id: &str, step: &str, detail: &str) -> Event {
 }
 
 pub fn scheduler(pipeline: Pipeline) -> Scheduler {
-    Scheduler::new(vec![pipeline]).expect("valid pipeline")
+    Scheduler::new(vec![pipeline], "s").expect("valid pipeline")
 }
 
 pub fn chain_pipeline() -> Pipeline {

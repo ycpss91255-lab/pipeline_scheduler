@@ -242,6 +242,7 @@ fn build_scheduler_refuses_to_start_with_errors() {
         &[chain("p1", "cam", "b1"), chain("p2", "cam", "b2")],
         &modules(),
         NS,
+        "s",
     ) else {
         panic!("must refuse to start");
     };
@@ -254,6 +255,7 @@ fn build_scheduler_runs_valid_configs_and_returns_warnings() {
         &[chain("p1", "a1", "b1"), with_unused("p2", "idle")],
         &modules(),
         NS,
+        "s",
     )
     .expect("valid");
     assert_eq!(warnings.len(), 1);
@@ -269,7 +271,7 @@ fn build_scheduler_runs_valid_configs_and_returns_warnings() {
     assert_eq!(
         out[0],
         Action::Accepted {
-            request_id: "r1".into()
+            request_id: "s-r1".into()
         }
     );
 }
@@ -315,7 +317,13 @@ fn topics_are_checked_under_the_given_namespace() {
 
 #[test]
 fn build_scheduler_refuses_topic_collisions() {
-    assert!(build_scheduler(&[chain_on_topic("p", "/vision/p/b/out")], &modules(), NS).is_err());
+    assert!(build_scheduler(
+        &[chain_on_topic("p", "/vision/p/b/out")],
+        &modules(),
+        NS,
+        "s"
+    )
+    .is_err());
 }
 
 use pipeline_scheduler_app::PipelinePort;
@@ -423,5 +431,5 @@ fn build_scheduler_refuses_a_topic_shared_by_pipelines() {
         named_chain_on_topic("p1", "/shared"),
         named_chain_on_topic("p2", "/shared"),
     ];
-    assert!(build_scheduler(&configs, &modules(), NS).is_err());
+    assert!(build_scheduler(&configs, &modules(), NS, "s").is_err());
 }

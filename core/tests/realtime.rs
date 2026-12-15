@@ -69,14 +69,17 @@ fn startup_without_realtime_steps_does_nothing() {
 
 #[test]
 fn startup_covers_realtime_steps_of_every_pipeline() {
-    let mut s = Scheduler::new(vec![
-        Pipeline::new("p1", 1000)
-            .step_with("cam", &[], rt())
-            .step("seg", &["cam"]),
-        Pipeline::new("p2", 1000)
-            .step("load", &[])
-            .step_with("lidar", &["load"], rt()),
-    ])
+    let mut s = Scheduler::new(
+        vec![
+            Pipeline::new("p1", 1000)
+                .step_with("cam", &[], rt())
+                .step("seg", &["cam"]),
+            Pipeline::new("p2", 1000)
+                .step("load", &[])
+                .step_with("lidar", &["load"], rt()),
+        ],
+        "s",
+    )
     .expect("valid pipelines");
     let out = s.handle(Event::Startup, 0);
     assert_eq!(
@@ -315,17 +318,17 @@ fn run_does_not_command_realtime_steps_and_treats_them_as_ready() {
     let out = s.handle(run(&[], 0), 10);
     assert_eq!(steps_of(&out), vec!["seg"]);
     assert!(out.contains(&Action::Command {
-        request_id: "r1".into(),
+        request_id: "s-r1".into(),
         step: "seg".into(),
         mode: Mode::Once,
         params: vec![],
         timeout_ms: 1000,
         skipped_inputs: vec![],
     }));
-    let out = s.handle(status("r1", "seg", StepState::Done), 20);
+    let out = s.handle(status("s-r1", "seg", StepState::Done), 20);
     assert_eq!(steps_of(&out), vec!["fuse"]);
-    let out = s.handle(status("r1", "fuse", StepState::Done), 30);
-    assert_eq!(finished_in(&out, "r1"), vec![Outcome::Completed]);
+    let out = s.handle(status("s-r1", "fuse", StepState::Done), 30);
+    assert_eq!(finished_in(&out, "s-r1"), vec![Outcome::Completed]);
 }
 
 #[test]
@@ -334,8 +337,8 @@ fn run_does_not_wait_for_realtime_step_that_has_not_started() {
     s.handle(Event::Startup, 0);
     let out = s.handle(run(&["seg"], 0), 1);
     assert_eq!(steps_of(&out), vec!["seg"]);
-    let out = s.handle(status("r1", "seg", StepState::Done), 2);
-    assert_eq!(finished_in(&out, "r1"), vec![Outcome::Completed]);
+    let out = s.handle(status("s-r1", "seg", StepState::Done), 2);
+    assert_eq!(finished_in(&out, "s-r1"), vec![Outcome::Completed]);
 }
 
 #[test]
@@ -344,8 +347,8 @@ fn run_never_logs_realtime_steps() {
     h.sched.handle(Event::Startup, 0);
     h.send(run(&["seg"], 0));
     h.advance_to(100);
-    assert_eq!(h.finished("r1"), vec![Outcome::Completed]);
-    let log = h.log("r1");
+    assert_eq!(h.finished("s-r1"), vec![Outcome::Completed]);
+    let log = h.log("s-r1");
     assert!(
         log.iter().all(|r| r.step != "cam" && r.step != "imu"),
         "realtime steps belong to no request: {log:?}"
@@ -355,8 +358,8 @@ fn run_never_logs_realtime_steps() {
             .any(|r| r.step == "fuse" && r.state == StepState::Skipped),
         "{log:?}"
     );
-    assert_eq!(h.command_count("r1", "cam"), 0);
-    assert_eq!(h.command_count("r1", "imu"), 0);
+    assert_eq!(h.command_count("s-r1", "cam"), 0);
+    assert_eq!(h.command_count("s-r1", "imu"), 0);
 }
 
 #[test]
@@ -365,8 +368,8 @@ fn run_completes_all_on_request_steps_with_full_outputs() {
     h.sched.handle(Event::Startup, 0);
     h.send(run(&[], 0));
     h.advance_to(100);
-    assert_eq!(h.commands("r1"), vec!["seg", "fuse"]);
-    assert_eq!(h.finished("r1"), vec![Outcome::Completed]);
+    assert_eq!(h.commands("s-r1"), vec!["seg", "fuse"]);
+    assert_eq!(h.finished("s-r1"), vec![Outcome::Completed]);
 }
 
 #[test]
@@ -385,6 +388,6 @@ fn continuous_status_does_not_touch_requests() {
             "resends=0"
         ))]
     );
-    let out = s.handle(status("r1", "seg", StepState::Done), 4);
-    assert_eq!(finished_in(&out, "r1"), vec![Outcome::Completed]);
+    let out = s.handle(status("s-r1", "seg", StepState::Done), 4);
+    assert_eq!(finished_in(&out, "s-r1"), vec![Outcome::Completed]);
 }

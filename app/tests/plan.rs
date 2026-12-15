@@ -232,7 +232,7 @@ fn step_accepts_its_module_request_params() {
 }
 
 fn scheduler() -> Scheduler {
-    Scheduler::new(vec![plan().to_pipeline()]).expect("valid pipeline")
+    Scheduler::new(vec![plan().to_pipeline()], "s").expect("valid pipeline")
 }
 
 fn run(outputs: &[&str], params: &[(&str, &str)]) -> Event {
@@ -249,7 +249,7 @@ fn run(outputs: &[&str], params: &[(&str, &str)]) -> Event {
 
 fn done(step: &str) -> Event {
     Event::Status(StepStatus {
-        request_id: "r1".into(),
+        request_id: "s-r1".into(),
         step: step.into(),
         state: StepState::Done,
         detail: String::new(),
@@ -277,7 +277,7 @@ fn core_pipeline_follows_the_config_dependencies() {
     assert_eq!(commanded(&s.handle(done("seg_b"), 3)), strings(&["cmp"]));
     let out = s.handle(done("cmp"), 4);
     assert!(out.contains(&Action::Finished {
-        request_id: "r1".into(),
+        request_id: "s-r1".into(),
         outcome: Outcome::Completed
     }));
 }
@@ -304,7 +304,7 @@ fn core_pipeline_knows_the_outputs() {
     assert_eq!(
         out[0],
         Action::Accepted {
-            request_id: "r1".into()
+            request_id: "s-r1".into()
         }
     );
     for skipped in ["seg_b", "cmp"] {
@@ -322,11 +322,11 @@ fn core_pipeline_accepts_declared_request_params_only() {
     assert_eq!(
         out[0],
         Action::Accepted {
-            request_id: "r1".into()
+            request_id: "s-r1".into()
         }
     );
     assert!(out.contains(&Action::Command {
-        request_id: "r1".into(),
+        request_id: "s-r1".into(),
         step: "camera".into(),
         mode: Mode::Once,
         params: vec![("storage_level".into(), "2".into())],

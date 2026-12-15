@@ -109,7 +109,7 @@ fn written_lines_end_with_newline_and_parse_line_by_line() {
 #[test]
 fn invalid_lines_are_errors() {
     assert!(LogLine::parse("not json").is_err());
-    assert!(LogLine::parse(r#"{"request_id":"r1"}"#).is_err());
+    assert!(LogLine::parse(r#"{"request_id":"s-r1"}"#).is_err());
     let bad_state = line("s", StepState::Done, 0, "")
         .to_json()
         .replace("DONE", "FINISHED");
