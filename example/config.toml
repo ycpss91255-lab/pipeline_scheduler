@@ -1,0 +1,30 @@
+[pipeline]
+name = "chain"
+mode = "on_request"
+timeout_ms = 10000
+
+[modules]
+paths = ["../test/fixtures/sched_e2e/modules/fake_a", "../test/fixtures/sched_e2e/modules/fake_b"]
+
+[[step]]
+name = "a"
+module = "fake_a"
+
+[[step]]
+name = "b"
+module = "fake_b"
+timeout_ms = 5000
+
+[[input]]
+name = "prompt"
+topic = "/e2e_ext/prompt"
+type = "std_msgs/msg/String"
+to = "a.in"
+
+[[wire]]
+from = "a.out"
+to = "b.in"
+
+[[output]]
+name = "result"
+from = "b.out"

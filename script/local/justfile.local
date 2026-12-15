@@ -75,3 +75,6 @@ repro-57 runs="20" cpus="1": _image-test
     trap 'docker network rm "$net" >/dev/null' EXIT && trap 'exit 130' INT TERM && \
     ./script/local/run.sh test --network "$net" --cpus "$2" -e REPRO_RUNS="$1" -e ROS_LOG_DIR=/tmp/ros_log \
       -e CARGO_HOME=/work/.ros_ws/cargo-home -- bash test/repro_57.sh
+
+e2e:
+    @bash script/local/e2e.sh

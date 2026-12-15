@@ -1,0 +1,9 @@
+config_exit = 1
+config_errors = 2
+accepted = true
+request_id_nonempty = true
+output = "b(a(hello;level=3))"
+action_log = ["a STARTED", "a DONE", "b STARTED", "b DONE"]
+unknown_accepted = false
+duration_ms = { a = 0, b = 0 }
+tolerance_ms = 500
