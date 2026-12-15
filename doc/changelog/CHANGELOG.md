@@ -3,9 +3,11 @@
 ## [Unreleased]
 
 ### Fixed
+- 修正就緒檔寫出後、`spin` 開始前收到 SIGINT 或 SIGTERM 時，排程器無法結束且後續停止訊號失效的問題（#76）
 - 排程器每次啟動都為 `Run` 的 `request_id` 加上新的 session 前綴，避免單獨重啟排程器後，模組將暫存的舊輸入配給新請求（#73）
 
 ### Changed
+- 依 ros_node-rs v0.1.0-rc3 將 runtime 建置參數 `RUNTIME_BASE_IMAGE` 改名為 `RUNTIME_IMAGE`。runtime-test 用 Bats 檢查各 ros-env 介面套件的 C typesupport 函式庫，以及安裝目錄下所有 ELF 執行檔的共享函式庫與符號版本（#76）
 - 依 [#57 的決定](https://github.com/ycpss91255-lab/pipeline_scheduler/issues/57#issuecomment-7717902906) 調整啟動規則。排程器先等 `StepCommand` 配對數達到步驟總數（最多 5 秒），再送出 `CONTINUOUS`，並沿用相同的 `request_id` 每秒重送，直到各步驟回報狀態（#64）
 - 持續模式中重複收到相同 `request_id` 的 `CONTINUOUS` 時，忽略指令，不重啟也不回報 `StepStatus`。所有 realtime 模組都要遵守這項冪等規則，包括未使用整合套件的模組（#62）
 
