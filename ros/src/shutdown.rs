@@ -53,8 +53,9 @@ pub fn halt_on_signals(commands: Arc<ExecutorCommands>) -> io::Result<()> {
             loop {
                 let n = unsafe { libc::read(read_fd, (&mut byte as *mut u8).cast(), 1) };
                 if n == 1 {
-                    commands.halt_spinning();
-                    return;
+                    let executor = Arc::clone(&commands);
+                    drop(commands.run(async move { executor.halt_spinning() }));
+                    continue;
                 }
                 if n < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
                     continue;
