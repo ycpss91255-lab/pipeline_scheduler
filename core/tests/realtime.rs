@@ -191,6 +191,48 @@ fn continuous_first_status_without_started_logs_resends_and_module_detail() {
 }
 
 #[test]
+fn continuous_started_after_resend_keeps_module_detail() {
+    let mut s = scheduler(rt_pipeline());
+    s.handle(Event::Startup, 0);
+    s.handle(Event::Tick, 1000);
+    let out = s.handle(
+        module_status("continuous-cam", "cam", StepState::Started, "warm"),
+        1100,
+    );
+    let record = rec_detail(
+        "continuous-cam",
+        "cam",
+        StepState::Started,
+        0,
+        "resends=1; warm",
+    );
+    assert_eq!(out, vec![Action::Log(record)]);
+}
+
+#[test]
+fn continuous_started_after_done_is_not_logged() {
+    let mut s = scheduler(rt_pipeline());
+    s.handle(Event::Startup, 0);
+    s.handle(status("continuous-cam", "cam", StepState::Done), 500);
+    let out = s.handle(status("continuous-cam", "cam", StepState::Started), 600);
+    assert!(out.is_empty(), "late STARTED must not log: {out:?}");
+}
+
+#[test]
+fn continuous_second_done_has_no_resends_and_counts_from_first_command() {
+    let mut s = scheduler(rt_pipeline());
+    s.handle(Event::Startup, 100);
+    s.handle(Event::Tick, 1100);
+    s.handle(status("continuous-cam", "cam", StepState::Done), 1200);
+    let out = s.handle(
+        module_status("continuous-cam", "cam", StepState::Done, "stopped"),
+        1600,
+    );
+    let record = rec_detail("continuous-cam", "cam", StepState::Done, 1500, "stopped");
+    assert_eq!(out, vec![Action::Log(record)]);
+}
+
+#[test]
 fn continuous_warns_every_ten_resends_and_keeps_retrying_without_logging() {
     let mut s = scheduler(rt_pipeline());
     s.handle(Event::Startup, 0);
