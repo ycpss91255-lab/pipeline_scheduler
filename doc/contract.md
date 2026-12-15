@@ -58,7 +58,7 @@ string reason
 範例：
 
 ```sh
-ros2 service call /pipeline_scheduler/run pipeline_scheduler_msgs/srv/Run \
+ros2 service call /vision/pipeline_scheduler/run pipeline_scheduler_msgs/srv/Run \
   "{pipeline: demo, outputs: ['2d'], deadline_ms: 0, params: [{key: storage_level, value: '2'}]}"
 # response: request_id='r-000042', accepted=True, reason=''
 ```
