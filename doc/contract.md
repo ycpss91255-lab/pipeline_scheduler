@@ -74,9 +74,11 @@ ros2 service call /vision/pipeline_scheduler/run pipeline_scheduler_msgs/srv/Run
 | `timeout_ms` | `uint32` | 這一步允許的時間（毫秒）＝ min(該步 `timeout_ms`（有寫時）, 請求剩餘時間＝期限 − 送出當下)，由排程器在送出指令時計算；排程器送出的值一定大於 0（到期限時請求先判逾時，不再送指令），超過 `uint32` 上限時取上限。`ONCE` 等待輸入配對最多這麼久（見 5.3）；`0`＝不等待（輸入已到齊就執行，否則立即 `FAILED`）。`CONTINUOUS`／`STOP` 不使用 |
 | `skipped_inputs` | `string[]` | 這次不會送達的輸入 port（分支匯合時，未被選到的分支步驟所接的輸入）；模組不等這些 port，直接用其餘輸入執行。空陣列＝所有輸入都會送達 |
 
-排程器啟動時，等到 `~/step_command` 的 publisher 已配對的 subscription 數達到所有步驟的總數，或等滿 5 秒，就向每個 realtime 步驟送出第一則 `CONTINUOUS`。收到該步驟的 `STARTED` 前，每 1 秒重送一次 `CONTINUOUS`，沿用相同的 `request_id`（`continuous-<step>`）。重送間隔的精度受 `scheduler.tick_ms` 限制。收到 `STARTED` 後即停止對該步驟重送。
+排程器啟動時，等到 `~/step_command` 的 publisher 已配對的 subscription 數達到所有步驟的總數，或等滿 5 秒，就向每個 realtime 步驟送出第一則 `CONTINUOUS`。排程器每 1 秒重送一次 `CONTINUOUS`，沿用相同的 `request_id`（`continuous-<step>`）。收到該步驟以同一個 `request_id` 回報的任何狀態，就停止對該步驟重送。即使第一筆 `STARTED` 遺失，後續的 `DONE`、`FAILED`、`TIMEOUT` 或 `SKIPPED` 也能停止重送。重送間隔的精度受 `scheduler.tick_ms` 限制。
 
-重送不另寫 action log。排程器在 action log 中將該步驟第一筆 `STARTED` 的 `detail` 設為 `resends=<N>`，N 是該步驟的重送次數，不含首次送出。模組回報的 `StepStatus` 不必填入重送次數。對同一步驟和同一個 `request_id`，排程器不再記錄後續重複的 `STARTED`。
+若仍未收到狀態，排程器每重送 10 次就以 ROS log 警告一次，列出步驟名稱與累計重送次數，並繼續重送。重送和警告都不寫入 action log。
+
+排程器在 action log 中將停止重送的那筆狀態的 `detail` 設為 `resends=<N>`，N 是該步驟的重送次數，不含首次送出。若模組有填寫 `detail`，則記為 `resends=<N>; <模組 detail>`。若首筆狀態不是 `STARTED`，耗時從首次送出指令起算。排程器不再記錄同一步驟和同一個 `request_id` 的後續 `STARTED`。
 
 所有 realtime 步驟收到與目前持續模式相同 `request_id` 的 `CONTINUOUS` 時，都要忽略這則指令（見 5.2）。
 
@@ -113,8 +115,8 @@ skipped_inputs: []
 | `request_id` | `string` | 對應的請求編號 |
 | `step` | `string` | 步驟名稱 |
 | `state` | `uint8` | `STARTED=1`、`DONE=2`、`FAILED=3`、`TIMEOUT=4`、`SKIPPED=5`；`0`＝未設定（無效訊息） |
-| `detail` | `string` | `FAILED`／`TIMEOUT`／`SKIPPED` 時寫明原因；`DONE` 時可列出被跳過的項目（模組部分項目失敗時跳過它們、其餘照樣輸出，仍回報 `DONE`）。realtime 步驟的 `STARTED` 由排程器在 action log 的 `detail` 填入 `resends=<N>`（見 1.2），模組回報時可留空。其他情況可留空 |
-| `duration_ms` | `uint32` | 從 `STARTED` 到這次回報的耗時；`STARTED` 時為 0 |
+| `detail` | `string` | `FAILED`／`TIMEOUT`／`SKIPPED` 時寫明原因；`DONE` 時可列出被跳過的項目（模組部分項目失敗時跳過它們、其餘照樣輸出，仍回報 `DONE`）。realtime 步驟停止重送時，由排程器在 action log 的 `detail` 開頭加上 `resends=<N>`（見 1.2）。其他情況可留空 |
+| `duration_ms` | `uint32` | 從 `STARTED` 到這次回報的耗時；`STARTED` 時為 0。action log 中沒收到 `STARTED` 的 realtime 步驟，從第一次送出指令起算（見 1.2） |
 | `stamp` | `builtin_interfaces/Time` | 回報時間 |
 
 請求是否逾時（`TIMEOUT`）由排程器依 `timeout_ms` 判定。

@@ -3,8 +3,11 @@
 ## [Unreleased]
 
 ### Changed
-- 依 [#57 的決定](https://github.com/ycpss91255-lab/pipeline_scheduler/issues/57#issuecomment-7717902906) 調整啟動規則。排程器先等 `StepCommand` 配對數達到步驟總數（最多 5 秒），再送出 `CONTINUOUS`，並沿用相同的 `request_id` 每秒重送，直到各步驟回報 `STARTED`（#64）
+- 依 [#57 的決定](https://github.com/ycpss91255-lab/pipeline_scheduler/issues/57#issuecomment-7717902906) 調整啟動規則。排程器先等 `StepCommand` 配對數達到步驟總數（最多 5 秒），再送出 `CONTINUOUS`，並沿用相同的 `request_id` 每秒重送，直到各步驟回報狀態（#64）
 - 持續模式中重複收到相同 `request_id` 的 `CONTINUOUS` 時，忽略指令，不重啟也不回報 `StepStatus`。所有 realtime 模組都要遵守這項冪等規則，包括未使用整合套件的模組（#62）
+
+### Fixed
+- realtime 步驟的第一筆 `STARTED` 遺失時，排程器收到該步驟同一個 `request_id` 的任何後續狀態就停止重送。若一直沒有回報，每重送 10 次就以 ROS log 警告一次並繼續重送（#70）
 
 ## [v0.2.0-rc2] - 2026-12-14
 

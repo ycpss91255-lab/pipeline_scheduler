@@ -169,6 +169,12 @@ impl Scheduler {
             if step.retry_at.is_some_and(|at| now >= at) {
                 out.push(Self::lifecycle(&step.name, Mode::Continuous));
                 step.resends += 1;
+                if step.resends % 10 == 0 {
+                    out.push(Action::WarnContinuousRetry {
+                        step: step.name.clone(),
+                        resends: step.resends,
+                    });
+                }
                 step.retry_at = now.checked_add(CONTINUOUS_RETRY_MS);
             }
         }
@@ -198,32 +204,27 @@ impl Scheduler {
         }) else {
             return;
         };
-        match st.state {
-            StepState::Started => {
-                if step.retry_at.take().is_none() {
-                    return;
-                }
+        let detail = if step.retry_at.take().is_some() {
+            if st.state == StepState::Started {
                 step.since = now;
-                out.push(Action::log_detail(
-                    &st.request_id,
-                    &st.step,
-                    StepState::Started,
-                    0,
-                    format!("resends={}", step.resends),
-                ));
             }
-            StepState::Done => {
-                let elapsed = now.saturating_sub(step.since);
-                out.push(Action::log_detail(
-                    &st.request_id,
-                    &st.step,
-                    StepState::Done,
-                    elapsed,
-                    st.detail,
-                ));
+            if st.detail.is_empty() {
+                format!("resends={}", step.resends)
+            } else {
+                format!("resends={}; {}", step.resends, st.detail)
             }
-            StepState::Failed | StepState::Timeout | StepState::Skipped => {}
-        }
+        } else if st.state == StepState::Done {
+            st.detail
+        } else {
+            return;
+        };
+        out.push(Action::log_detail(
+            &st.request_id,
+            &st.step,
+            st.state,
+            now.saturating_sub(step.since),
+            detail,
+        ));
     }
 
     fn on_run(&mut self, req: RunRequest, now: u64, out: &mut Vec<Action>) {

@@ -71,6 +71,10 @@ pub enum Action {
         timeout_ms: u64,
         skipped_inputs: Vec<String>,
     },
+    WarnContinuousRetry {
+        step: String,
+        resends: u64,
+    },
     Log(LogRecord),
     Finished {
         request_id: String,

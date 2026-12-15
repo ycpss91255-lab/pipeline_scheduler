@@ -153,6 +153,8 @@ crate 內的模組：
 
 第一版實作中（#1）：目前支援收到請求才執行（`on_request`）的串接、分岔同步、略過、逾時和 action log。也支援持續運行（`realtime`）。
 
-啟動時，排程器會等 `~/step_command` 已配對的訂閱數達到步驟總數，最多等 5 秒，接著向每個 realtime 步驟送出 `CONTINUOUS`。對尚未回報 `STARTED` 的步驟，排程器每 1 秒重送一次，沿用同一個 `request_id`（`continuous-<step>`）。重送間隔的精度受 `scheduler.tick_ms` 限制。
+啟動時，排程器會等 `~/step_command` 已配對的訂閱數達到步驟總數，最多等 5 秒，接著向每個 realtime 步驟送出 `CONTINUOUS`。排程器每 1 秒重送一次 `CONTINUOUS`，沿用相同的 `request_id`（`continuous-<step>`）。收到該步驟以同一個 `request_id` 回報的任何狀態，就停止對該步驟重送。即使第一筆 `STARTED` 遺失，後續的 `DONE`、`FAILED`、`TIMEOUT` 或 `SKIPPED` 也能停止重送。重送間隔的精度受 `scheduler.tick_ms` 限制。
 
-重送不另寫 action log。排程器在 action log 中將該步驟第一筆 `STARTED` 的 `detail` 設為 `resends=<N>`，N 是該步驟的重送次數，不含首次送出。模組回報的 `StepStatus` 不必填入重送次數。對同一步驟和同一個 `request_id`，排程器不再記錄後續重複的 `STARTED`。
+若仍未收到狀態，排程器每重送 10 次就以 ROS log 警告一次，列出步驟名稱與累計重送次數，並繼續重送。重送和警告都不寫入 action log。
+
+排程器在 action log 中將停止重送的那筆狀態的 `detail` 設為 `resends=<N>`，N 是該步驟的重送次數，不含首次送出。若模組有填寫 `detail`，則記為 `resends=<N>; <模組 detail>`。若首筆狀態不是 `STARTED`，耗時從首次送出指令起算。排程器不再記錄同一步驟和同一個 `request_id` 的後續 `STARTED`。
