@@ -15,7 +15,7 @@ test-ipc: _image-test
     bash test/ipc.sh
 
 test-ros-lock: _image-test
-    ./script/local/run.sh test -v "$(command -v just):/usr/local/bin/just:ro" -- bash test/ros_lock.sh
+    ./script/local/run.sh test -v "{{just_executable()}}:/usr/local/bin/just:ro" -- bash test/ros_lock.sh
 
 test-ros2-timeout: _image-test
     ./script/local/run.sh test -- python3 test/ros2_timeout.py
