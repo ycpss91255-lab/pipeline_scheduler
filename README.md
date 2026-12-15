@@ -99,6 +99,12 @@ docker run --rm --network host \
 
 範例參數檔讀 `/config/pipeline.toml`；沒有給 config 時，排程器會以非 0 結束。
 
+### 執行端到端範例
+
+在 repo 根目錄執行 `just e2e`。Docker 會建置 runtime 映像和合成模組，先確認排程器拒絕 `example/invalid.toml`，再用 `example/config.toml` 跑一次 a → b（輸入 `hello`，Run 參數 `level=3`），並確認未知的 pipeline 會被拒絕。
+
+每項都會列出實際值、`example/expected.toml` 的預期值和容差。兩個合成步驟都沒有刻意延遲，各允許 500 ms。全部通過時最後一行是 `E2E PASS`，失敗時印出 `E2E FAIL` 並以非零狀態結束。
+
 ### 輸入輸出
 
 endpoint 都是 private 名稱（`~/` = node 全名，例 `/vision/pipeline_scheduler`），QoS 照契約 1.5。

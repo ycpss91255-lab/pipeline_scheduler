@@ -1,12 +1,15 @@
 set positional-arguments := true
 
-test: test-comments test-ipc test-ros-lock test-ros2-timeout test-rust test-msgs test-doc test-ci test-base test-ros test-image-tag test-image-isolation test-runtime
+test: test-e2e-compare test-comments test-ipc test-ros-lock test-ros2-timeout test-rust test-msgs test-doc test-ci test-base test-ros test-image-tag test-image-isolation test-runtime
 
 lint: _image-devel
     net="ps-lint-$$" && docker network create "$net" >/dev/null && \
     trap 'docker network rm "$net" >/dev/null' EXIT && trap 'exit 130' INT TERM && \
     ./script/local/run.sh devel --network "$net" -e ROS_LOG_DIR=/tmp/ros_log \
       -e CARGO_HOME=/work/.ros_ws/cargo-home -- bash script/local/lint.sh
+
+test-e2e-compare: _image-test
+    ./script/local/run.sh test -v "{{just_executable()}}:/usr/local/bin/just:ro" -- python3 test/e2e_compare.py
 
 test-comments: _image-test
     ./script/local/run.sh test -- bash test/no_comments.sh
@@ -72,3 +75,7 @@ repro-57 runs="20" cpus="1": _image-test
     trap 'docker network rm "$net" >/dev/null' EXIT && trap 'exit 130' INT TERM && \
     ./script/local/run.sh test --network "$net" --cpus "$2" -e REPRO_RUNS="$1" -e ROS_LOG_DIR=/tmp/ros_log \
       -e CARGO_HOME=/work/.ros_ws/cargo-home -- bash test/repro_57.sh
+
+[no-exit-message]
+e2e:
+    @bash script/local/e2e.sh
