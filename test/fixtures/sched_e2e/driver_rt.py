@@ -90,6 +90,7 @@ def main(out_dir):
         if not spin_until(node, lambda: any(m.request_id == CONT and m.state == STARTED for m in log), 10):
             fail(f"no STARTED for {CONT} within 10 s (CONTINUOUS seen: {continuous_count()})")
             return 1
+        spin_until(node, lambda: False, 0.5)
         count = continuous_count()
         if count < 2:
             fail(f"expected a resend for {CONT}, saw {count} command(s)")
