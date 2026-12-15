@@ -37,7 +37,7 @@
 | 請求 | `outputs` | `string[]` | 要哪些輸出（`[[output]].name`）；空＝全部（D29）。排程器依此往回推，只跑需要的步驟 |
 | 請求 | `deadline_ms` | `uint32` | 整個請求的時限（毫秒）；`0`＝用 `[pipeline] timeout_ms`，因此每個請求都有時限 |
 | 請求 | `params` | `diagnostic_msgs/KeyValue[]` | 請求參數（例：`storage_level`）。排程器原樣放進每個 `StepCommand.params`。每個 key 都必須由這條 pipeline 用到的某個模組在 `[request_params]` 宣告，否則 `accepted=false`，`reason` 指出該 key |
-| 回應 | `request_id` | `string` | 排程器產生的請求編號，在該排程器執行期間唯一；使用端不產生。`accepted == false` 時為空字串 |
+| 回應 | `request_id` | `string` | 排程器產生的請求編號，在排程器整個生命週期與重啟之間唯一。step 不得假設其格式。使用端不產生。`accepted == false` 時為空字串 |
 | 回應 | `accepted` | `bool` | 是否受理 |
 | 回應 | `reason` | `string` | 不受理的原因（例：未知的 pipeline、未知的 output 名稱、未宣告的請求參數）；受理時為空字串 |
 
